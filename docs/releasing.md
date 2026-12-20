@@ -57,7 +57,9 @@ change bumps the minor version, not the major.
    writes `.release-please-manifest.json`.
 4. The same workflow then calls `release.yaml`, which builds the binaries and the
    multi-architecture image, generates the SBOM, and attaches everything to the
-   release.
+   release. The assets include `with-metricule.sh`, the
+   [entrypoint wrapper](../examples/wrapper/README.md), so
+   `releases/latest/download/with-metricule.sh` always serves the newest copy.
 5. `release.yaml` also publishes application images with Metricule built in, from
    `examples/tautulli/Dockerfile` and `examples/seerr/Dockerfile`. Each is based on
    the upstream's latest GitHub release, and its Metricule stage is the image from

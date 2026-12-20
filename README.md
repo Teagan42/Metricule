@@ -189,6 +189,7 @@ M1 was the minimum viable release.
 - [Production Compose examples](examples/compose/postgres/README.md)
 - [Sonarr](examples/sonarr/README.md) and [Radarr](examples/radarr/README.md) — replacing Varken
 - [Tautulli](examples/tautulli/README.md) and [Seerr](examples/seerr/README.md) — replacing Varken from inside each application's container ([Compose](examples/compose/seerr-tautulli/README.md))
+- [`with-metricule`](examples/wrapper/README.md) — an entrypoint wrapper, attached to every release, that downloads and runs Metricule inside any image
 - [Managed triggers](docs/triggers.md)
 - [Performance measurements](docs/performance.md)
 - [Release readiness](docs/release-readiness.md)

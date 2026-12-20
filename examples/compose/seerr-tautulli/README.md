@@ -69,6 +69,9 @@ opened read-only (`mode=ro`, `query_only`), so Metricule cannot write the databa
 | `METRICULE_CONFIG` | `/etc/metricule/metricule.yaml` | Configuration file; mount over it to customize |
 | `METRICULE_DATABASE` | `/config/tautulli.db`, `/app/config/db/db.sqlite3` | File to wait for and whose owner Metricule runs as |
 
+[`examples/wrapper`](../../wrapper/README.md) lists every variable the wrapper reads, and
+shows how to wrap other images, including stock ones that download Metricule at startup.
+
 Build arguments `TAUTULLI_VERSION`, `SEERR_VERSION`, and `METRICULE_VERSION` pin the
 upstream images. They default to `latest`, `latest`, and `0.10.1`. Metricule's image tags
 have no `v` prefix.
