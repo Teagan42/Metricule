@@ -1,0 +1,451 @@
+# Tautulli: Varken's Tautulli metrics, read from tautulli.db as a sidecar.
+#
+# Metric names and labels match ajanis/varken's Prometheus exporter
+# (varken_<measurement>_<field>), so existing dashboards keep working. Fields
+# Tautulli does not persist are absent; see README.md.
+#
+# Tautulli keeps one row per live stream in `sessions` and deletes it when the
+# stream stops, so that table is the source for get_activity's numbers.
+apiVersion: metricule.io/v1alpha1
+kind: Exporter
+
+metadata:
+  name: tautulli
+  description: Tautulli activity and library metrics in Varken's format
+
+server:
+  listen: "0.0.0.0:9713"
+
+defaults:
+  collection:
+    interval: 30s
+    timeout: 5s
+    reconcile_interval: 1m
+    debounce: 1s
+  limits:
+    max_series_per_metric: 200
+    max_rows_per_query: 1000
+
+sources:
+  tautulli:
+    type: sqlite
+    # The Tautulli image keeps its database in /config.
+    path: /config/tautulli.db
+    readonly: true
+    busy_timeout: 3s
+    change_check_interval: 2s
+
+metrics:
+  # --- type=current_stream_stats -------------------------------------------
+  #
+  # Mirrors the counts Tautulli's get_activity adds to the session list. Any
+  # commit to tautulli.db refreshes them; reconciliation runs every minute.
+  #
+  # Tautulli rows reach `stopped` only between stop and delete, so excluding
+  # them matches the live session list Varken saw.
+
+  # Varken's name is varken_tautulli_stream_count, but Metricule reserves
+  # _count for histograms. README.md has the relabel rule that restores it.
+  - name: varken_tautulli_streams
+    help: Active Tautulli streams
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT COUNT(*) AS value
+        FROM sessions
+        WHERE COALESCE(state, '') <> 'stopped'
+    mapping:
+      value: value
+      static_labels:
+        server: "1"
+        type: current_stream_stats
+    collect:
+      mode: auto
+    failure:
+      mode: drop
+
+  - name: varken_tautulli_total_bandwidth
+    help: Bandwidth Plex reserved for all active streams, in kbps
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT COALESCE(SUM(CAST(bandwidth AS INTEGER)), 0) AS value
+        FROM sessions
+        WHERE COALESCE(state, '') <> 'stopped'
+    mapping:
+      value: value
+      static_labels:
+        server: "1"
+        type: current_stream_stats
+    collect:
+      mode: auto
+    failure:
+      mode: drop
+
+  # Tautulli counts every non-LAN location, including unknown, as WAN.
+  - name: varken_tautulli_wan_bandwidth
+    help: Bandwidth Plex reserved for WAN streams, in kbps
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT COALESCE(SUM(CASE WHEN location = 'lan' THEN 0
+                                 ELSE CAST(bandwidth AS INTEGER) END), 0) AS value
+        FROM sessions
+        WHERE COALESCE(state, '') <> 'stopped'
+    mapping:
+      value: value
+      static_labels:
+        server: "1"
+        type: current_stream_stats
+    collect:
+      mode: auto
+    failure:
+      mode: drop
+
+  - name: varken_tautulli_lan_bandwidth
+    help: Bandwidth Plex reserved for LAN streams, in kbps
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT COALESCE(SUM(CASE WHEN location = 'lan' THEN CAST(bandwidth AS INTEGER)
+                                 ELSE 0 END), 0) AS value
+        FROM sessions
+        WHERE COALESCE(state, '') <> 'stopped'
+    mapping:
+      value: value
+      static_labels:
+        server: "1"
+        type: current_stream_stats
+    collect:
+      mode: auto
+    failure:
+      mode: drop
+
+  - name: varken_tautulli_transcode_streams
+    help: Active streams Plex is transcoding
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT COUNT(*) AS value
+        FROM sessions
+        WHERE COALESCE(state, '') <> 'stopped'
+          AND transcode_decision = 'transcode'
+    mapping:
+      value: value
+      static_labels:
+        server: "1"
+        type: current_stream_stats
+    collect:
+      mode: auto
+    failure:
+      mode: drop
+
+  - name: varken_tautulli_direct_streams
+    help: Active streams Plex is direct streaming
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT COUNT(*) AS value
+        FROM sessions
+        WHERE COALESCE(state, '') <> 'stopped'
+          AND transcode_decision = 'copy'
+    mapping:
+      value: value
+      static_labels:
+        server: "1"
+        type: current_stream_stats
+    collect:
+      mode: auto
+    failure:
+      mode: drop
+
+  # Tautulli treats anything that is neither transcode nor copy as direct play.
+  - name: varken_tautulli_direct_play_streams
+    help: Active streams Plex is direct playing
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT COUNT(*) AS value
+        FROM sessions
+        WHERE COALESCE(state, '') <> 'stopped'
+          AND COALESCE(transcode_decision, '') NOT IN ('transcode', 'copy')
+    mapping:
+      value: value
+      static_labels:
+        server: "1"
+        type: current_stream_stats
+    collect:
+      mode: auto
+    failure:
+      mode: drop
+
+  # --- type=Session ----------------------------------------------------------
+  #
+  # One series per live stream, value 1. Varken exported its per-session hash
+  # field, which Prometheus coerced to 1. The CASE expressions reproduce Varken's
+  # relabelling of decisions, quality, platform, and player state.
+  #
+  # progress_percent changes as playback advances, so each stream produces a new
+  # series every percent. Varken behaved the same; delete the label if you only
+  # count streams.
+
+  - name: varken_tautulli_hash
+    help: One series per active Tautulli stream, labelled with its details
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT
+          1 AS value,
+          COALESCE(session_id, '') AS session_id,
+          COALESCE(ip_address, '') AS ip_address,
+          COALESCE(friendly_name, '') AS friendly_name,
+          COALESCE(user, '') AS username,
+          COALESCE(full_title, '') AS title,
+          COALESCE(product, '') AS product,
+          CASE platform
+            WHEN 'osx' THEN 'macOS'
+            WHEN 'windows' THEN 'Windows'
+            ELSE COALESCE(platform, '')
+          END AS platform,
+          CASE
+            WHEN COALESCE(stream_video_resolution, '') = ''
+              THEN UPPER(COALESCE(container, ''))
+            WHEN stream_video_resolution IN ('SD', 'sd', '4k')
+              THEN UPPER(stream_video_resolution)
+            WHEN COALESCE(stream_video_full_resolution, '') <> ''
+              THEN stream_video_full_resolution
+            ELSE stream_video_resolution || 'p'
+          END AS quality,
+          CASE COALESCE(stream_video_decision, '')
+            WHEN '' THEN 'Music'
+            WHEN 'copy' THEN 'Direct Stream'
+            WHEN 'direct play' THEN 'Direct Play'
+            ELSE UPPER(SUBSTR(stream_video_decision, 1, 1))
+                 || LOWER(SUBSTR(stream_video_decision, 2))
+          END AS video_decision,
+          CASE COALESCE(transcode_decision, '')
+            WHEN 'copy' THEN 'Direct Stream'
+            WHEN 'direct play' THEN 'Direct Play'
+            ELSE UPPER(SUBSTR(COALESCE(transcode_decision, ''), 1, 1))
+                 || LOWER(SUBSTR(COALESCE(transcode_decision, ''), 2))
+          END AS transcode_decision,
+          COALESCE(transcode_hw_decoding, '') AS transcode_hw_decoding,
+          COALESCE(transcode_hw_encoding, '') AS transcode_hw_encoding,
+          UPPER(SUBSTR(COALESCE(media_type, ''), 1, 1))
+            || LOWER(SUBSTR(COALESCE(media_type, ''), 2)) AS media_type,
+          UPPER(COALESCE(audio_codec, '')) AS audio_codec,
+          UPPER(COALESCE(stream_audio_codec, '')) AS stream_audio_codec,
+          COALESCE(quality_profile, '') AS quality_profile,
+          CASE
+            WHEN COALESCE(view_offset, 0) = 0 OR COALESCE(duration, 0) = 0 THEN 0
+            ELSE CAST(ROUND(view_offset * 100.0 / duration) AS INTEGER)
+          END AS progress_percent,
+          CASE LOWER(COALESCE(state, ''))
+            WHEN 'playing' THEN '0'
+            WHEN 'paused' THEN '1'
+            WHEN 'buffering' THEN '3'
+            ELSE LOWER(COALESCE(state, ''))
+          END AS player_state,
+          CASE platform
+            WHEN 'osx' THEN 'macOS'
+            WHEN 'windows' THEN 'Windows'
+            ELSE COALESCE(platform, '')
+          END AS device_type,
+          COALESCE(relayed, '') AS relayed,
+          COALESCE(secure, '') AS secure
+        FROM sessions
+        WHERE COALESCE(state, '') <> 'stopped'
+    mapping:
+      value: value
+      labels:
+        session_id: session_id
+        ip_address: ip_address
+        friendly_name: friendly_name
+        username: username
+        title: title
+        product: product
+        platform: platform
+        quality: quality
+        video_decision: video_decision
+        transcode_decision: transcode_decision
+        transcode_hw_decoding: transcode_hw_decoding
+        transcode_hw_encoding: transcode_hw_encoding
+        media_type: media_type
+        audio_codec: audio_codec
+        stream_audio_codec: stream_audio_codec
+        quality_profile: quality_profile
+        progress_percent: progress_percent
+        player_state: player_state
+        device_type: device_type
+        relayed: relayed
+        secure: secure
+      static_labels:
+        server: "1"
+        type: Session
+    collect:
+      mode: auto
+    failure:
+      mode: drop
+    limits:
+      max_series_per_metric: 100
+
+  # --- type=library_stats ----------------------------------------------------
+  #
+  # Tautulli stores the counts its library refresh fetched from Plex, so these
+  # move when Tautulli refreshes libraries, not when Plex adds an item.
+  #
+  # Varken wrote seasons and episodes only for show libraries, and artists,
+  # albums, and tracks only for music libraries; the WHERE clauses keep that.
+
+  - name: varken_tautulli_total
+    help: Items in a Plex library section
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT section_name, section_type, count AS value
+        FROM library_sections
+        WHERE deleted_section = 0
+    mapping:
+      value: value
+      labels:
+        section_name: section_name
+        section_type: section_type
+      static_labels:
+        server: "1"
+        type: library_stats
+      # A section Plex has not counted yet has a NULL count.
+      null: omit
+    collect:
+      mode: poll
+      interval: 10m
+    limits:
+      max_series_per_metric: 100
+
+  - name: varken_tautulli_seasons
+    help: Seasons in a Plex show library
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT section_name, section_type, parent_count AS value
+        FROM library_sections
+        WHERE deleted_section = 0 AND section_type = 'show'
+    mapping:
+      value: value
+      labels:
+        section_name: section_name
+        section_type: section_type
+      static_labels:
+        server: "1"
+        type: library_stats
+      null: omit
+    collect:
+      mode: poll
+      interval: 10m
+    limits:
+      max_series_per_metric: 100
+
+  - name: varken_tautulli_episodes
+    help: Episodes in a Plex show library
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT section_name, section_type, child_count AS value
+        FROM library_sections
+        WHERE deleted_section = 0 AND section_type = 'show'
+    mapping:
+      value: value
+      labels:
+        section_name: section_name
+        section_type: section_type
+      static_labels:
+        server: "1"
+        type: library_stats
+      null: omit
+    collect:
+      mode: poll
+      interval: 10m
+    limits:
+      max_series_per_metric: 100
+
+  - name: varken_tautulli_artists
+    help: Artists in a Plex music library
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT section_name, section_type, count AS value
+        FROM library_sections
+        WHERE deleted_section = 0 AND section_type = 'artist'
+    mapping:
+      value: value
+      labels:
+        section_name: section_name
+        section_type: section_type
+      static_labels:
+        server: "1"
+        type: library_stats
+      null: omit
+    collect:
+      mode: poll
+      interval: 10m
+    limits:
+      max_series_per_metric: 100
+
+  - name: varken_tautulli_albums
+    help: Albums in a Plex music library
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT section_name, section_type, parent_count AS value
+        FROM library_sections
+        WHERE deleted_section = 0 AND section_type = 'artist'
+    mapping:
+      value: value
+      labels:
+        section_name: section_name
+        section_type: section_type
+      static_labels:
+        server: "1"
+        type: library_stats
+      null: omit
+    collect:
+      mode: poll
+      interval: 10m
+    limits:
+      max_series_per_metric: 100
+
+  - name: varken_tautulli_tracks
+    help: Tracks in a Plex music library
+    type: gauge
+    source: tautulli
+    query:
+      sql: |
+        SELECT section_name, section_type, child_count AS value
+        FROM library_sections
+        WHERE deleted_section = 0 AND section_type = 'artist'
+    mapping:
+      value: value
+      labels:
+        section_name: section_name
+        section_type: section_type
+      static_labels:
+        server: "1"
+        type: library_stats
+      null: omit
+    collect:
+      mode: poll
+      interval: 10m
+    limits:
+      max_series_per_metric: 100

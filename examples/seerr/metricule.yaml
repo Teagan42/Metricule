@@ -1,0 +1,265 @@
+# Seerr: Varken's Overseerr metrics, read from Seerr's SQLite database as a
+# sidecar. Seerr is the merged Overseerr/Jellyseerr project and keeps the
+# Overseerr schema.
+#
+# Metric names and labels match ajanis/varken's Prometheus exporter
+# (varken_overseerr_<field>), so existing dashboards keep working. Seerr does
+# not store media titles, so the per-request series carry tmdb_id instead of
+# title; see README.md.
+#
+# Status codes are Seerr's enums: request 1 pending, 2 approved, 3 declined,
+# 4 failed, 5 completed; media 5 available, 6 blocklisted.
+apiVersion: metricule.io/v1alpha1
+kind: Exporter
+
+metadata:
+  name: seerr
+  description: Seerr request metrics in Varken's format
+
+server:
+  listen: "0.0.0.0:9714"
+
+defaults:
+  collection:
+    interval: 30s
+    timeout: 5s
+    reconcile_interval: 1m
+    debounce: 1s
+  limits:
+    max_series_per_metric: 100
+    max_rows_per_query: 1000
+
+sources:
+  seerr:
+    type: sqlite
+    # Seerr writes $CONFIG_DIRECTORY/db/db.sqlite3; the image uses /app/config.
+    path: /app/config/db/db.sqlite3
+    readonly: true
+    busy_timeout: 3s
+    change_check_interval: 2s
+
+metrics:
+  # --- type=Request_Counts ---------------------------------------------------
+  #
+  # Each query reproduces one count from GET /api/v1/request/count, which
+  # inner-joins requests to their media. Varken's counts carry no server label.
+
+  - name: varken_overseerr_total
+    help: Seerr requests
+    type: gauge
+    source: seerr
+    query:
+      sql: |
+        SELECT COUNT(*) AS value
+        FROM media_request r
+        JOIN media m ON m.id = r.mediaId
+    mapping:
+      value: value
+      static_labels:
+        type: Request_Counts
+    collect:
+      mode: auto
+
+  - name: varken_overseerr_movies
+    help: Seerr movie requests
+    type: gauge
+    source: seerr
+    query:
+      sql: |
+        SELECT COUNT(*) AS value
+        FROM media_request r
+        JOIN media m ON m.id = r.mediaId
+        WHERE r.type = 'movie'
+    mapping:
+      value: value
+      static_labels:
+        type: Request_Counts
+    collect:
+      mode: auto
+
+  - name: varken_overseerr_tv
+    help: Seerr TV requests
+    type: gauge
+    source: seerr
+    query:
+      sql: |
+        SELECT COUNT(*) AS value
+        FROM media_request r
+        JOIN media m ON m.id = r.mediaId
+        WHERE r.type = 'tv'
+    mapping:
+      value: value
+      static_labels:
+        type: Request_Counts
+    collect:
+      mode: auto
+
+  - name: varken_overseerr_pending
+    help: Seerr requests awaiting approval
+    type: gauge
+    source: seerr
+    query:
+      sql: |
+        SELECT COUNT(*) AS value
+        FROM media_request r
+        JOIN media m ON m.id = r.mediaId
+        WHERE r.status = 1
+    mapping:
+      value: value
+      static_labels:
+        type: Request_Counts
+    collect:
+      mode: auto
+
+  - name: varken_overseerr_approved
+    help: Approved Seerr requests
+    type: gauge
+    source: seerr
+    query:
+      sql: |
+        SELECT COUNT(*) AS value
+        FROM media_request r
+        JOIN media m ON m.id = r.mediaId
+        WHERE r.status = 2
+    mapping:
+      value: value
+      static_labels:
+        type: Request_Counts
+    collect:
+      mode: auto
+
+  - name: varken_overseerr_declined
+    help: Declined Seerr requests
+    type: gauge
+    source: seerr
+    query:
+      sql: |
+        SELECT COUNT(*) AS value
+        FROM media_request r
+        JOIN media m ON m.id = r.mediaId
+        WHERE r.status = 3
+    mapping:
+      value: value
+      static_labels:
+        type: Request_Counts
+    collect:
+      mode: auto
+
+  # A 4K request is judged by the media's 4K status, as Seerr does.
+  - name: varken_overseerr_processing
+    help: Approved Seerr requests whose media is not yet available
+    type: gauge
+    source: seerr
+    query:
+      sql: |
+        SELECT COUNT(*) AS value
+        FROM media_request r
+        JOIN media m ON m.id = r.mediaId
+        WHERE r.status = 2
+          AND ((r.is4k = 0 AND m.status <> 5) OR (r.is4k = 1 AND m.status4k <> 5))
+    mapping:
+      value: value
+      static_labels:
+        type: Request_Counts
+    collect:
+      mode: auto
+
+  - name: varken_overseerr_available
+    help: Approved Seerr requests whose media is available
+    type: gauge
+    source: seerr
+    query:
+      sql: |
+        SELECT COUNT(*) AS value
+        FROM media_request r
+        JOIN media m ON m.id = r.mediaId
+        WHERE r.status = 2
+          AND ((r.is4k = 0 AND m.status = 5) OR (r.is4k = 1 AND m.status4k = 5))
+    mapping:
+      value: value
+      static_labels:
+        type: Request_Counts
+    collect:
+      mode: auto
+
+  # --- type=Requests ---------------------------------------------------------
+  #
+  # Varken fetched the latest num_latest_requests_to_fetch requests (default 10)
+  # from GET /api/v1/request?filter=all&sort=added. filter=all excludes requests
+  # whose media is blocklisted. Change LIMIT 10 in both queries to match yours.
+
+  # Varken's name is varken_overseerr_count, but Metricule reserves _count for
+  # histograms. README.md has the relabel rule that restores it.
+  - name: varken_overseerr_latest_requests
+    help: Latest Seerr requests Varken would have fetched
+    type: gauge
+    source: seerr
+    query:
+      sql: |
+        SELECT COUNT(*) AS value
+        FROM (
+          SELECT r.id
+          FROM media_request r
+          JOIN media m ON m.id = r.mediaId
+          WHERE (r.is4k = 0 AND m.status <> 6) OR (r.is4k = 1 AND m.status4k <> 6)
+          ORDER BY r.createdAt DESC, r.id DESC
+          LIMIT 10
+        )
+    mapping:
+      value: value
+      static_labels:
+        server: "1"
+        type: Requests
+    collect:
+      mode: auto
+
+  # One series per media item among the latest requests, value 1. Varken
+  # labelled each with the media's status and its first request's requester and
+  # date, so two requests for one item yield one series, as here.
+  #
+  # requested_user follows Seerr's displayName: username, then Plex username,
+  # then Jellyfin username, then email.
+  - name: varken_overseerr_hash
+    help: One series per recently requested Seerr media item
+    type: gauge
+    source: seerr
+    query:
+      sql: |
+        WITH latest AS (
+          SELECT r.mediaId
+          FROM media_request r
+          JOIN media m ON m.id = r.mediaId
+          WHERE (r.is4k = 0 AND m.status <> 6) OR (r.is4k = 1 AND m.status4k <> 6)
+          ORDER BY r.createdAt DESC, r.id DESC
+          LIMIT 10
+        )
+        SELECT DISTINCT
+          1 AS value,
+          CASE m.mediaType WHEN 'movie' THEN 1 ELSE 0 END AS request_type,
+          m.status AS status,
+          m.tmdbId AS tmdb_id,
+          COALESCE(NULLIF(u.username, ''), NULLIF(u.plexUsername, ''),
+                   NULLIF(u.jellyfinUsername, ''), u.email, '') AS requested_user,
+          strftime('%Y-%m-%dT%H:%M:%fZ', first.createdAt) AS requested_date
+        FROM latest l
+        JOIN media m ON m.id = l.mediaId
+        JOIN media_request first
+          ON first.id = (SELECT MIN(id) FROM media_request WHERE mediaId = m.id)
+        LEFT JOIN "user" u ON u.id = first.requestedById
+    mapping:
+      value: value
+      labels:
+        request_type: request_type
+        status: status
+        tmdb_id: tmdb_id
+        requested_user: requested_user
+        requested_date: requested_date
+      static_labels:
+        server: "1"
+        type: Requests
+    collect:
+      mode: auto
+    failure:
+      mode: drop
+    limits:
+      max_series_per_metric: 50
