@@ -140,11 +140,15 @@ run_metricule() {
 		gosu "$owner" "$bin" serve --config "$config"
 	elif command -v su-exec >/dev/null; then
 		su-exec "$owner" "$bin" serve --config "$config"
-	elif command -v setpriv >/dev/null; then
+	elif command -v s6-applyuidgid >/dev/null; then
+		s6-applyuidgid -u "${owner%%:*}" -g "${owner##*:}" -G "" \
+			"$bin" serve --config "$config"
+	# BusyBox setpriv has no --reuid, so only util-linux's qualifies.
+	elif command -v setpriv >/dev/null && setpriv --help 2>&1 | grep -q -- --reuid; then
 		setpriv --reuid "${owner%%:*}" --regid "${owner##*:}" --clear-groups \
 			"$bin" serve --config "$config"
 	else
-		log "running as root with no gosu, su-exec, or setpriv to drop privileges"
+		log "running as root with no gosu, su-exec, s6-applyuidgid, or util-linux setpriv to drop privileges"
 		return 1
 	fi
 }

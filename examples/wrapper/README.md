@@ -88,8 +88,9 @@ and `METRICULE_RELEASES_URL` apply only when there is none.
   or `wget`, plus `sha256sum`. Without them, or on an architecture other than `amd64`
   or `arm64`, the wrapper logs why and runs only the application.
 - **User.** When the container runs as root, Metricule runs as `METRICULE_USER`, else as
-  the owner of `METRICULE_DATABASE`, dropping privileges with `gosu`, `su-exec`, or
-  `setpriv`. SQLite in WAL mode makes every reader create the `-shm` file if it is
+  the owner of `METRICULE_DATABASE`, dropping privileges with `gosu`, `su-exec`,
+  `s6-applyuidgid` (linuxserver.io images), or util-linux `setpriv`. BusyBox `setpriv`
+  cannot change users, so it is skipped. SQLite in WAL mode makes every reader create the `-shm` file if it is
   missing, and a root-owned `-shm` locks the application out of its own database, so the
   wrapper refuses to run as root against a database root does not own. With neither
   variable set, Metricule runs as root. A non-root container runs Metricule as its own
