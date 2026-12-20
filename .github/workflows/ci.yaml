@@ -128,6 +128,10 @@ jobs:
       - name: Validate Compose examples
         run: make validate-compose
 
+      # Published as a release asset and run under arbitrary images' /bin/sh.
+      - name: Lint entrypoint wrapper
+        run: shellcheck -s sh examples/wrapper/with-metricule.sh
+
   security:
     name: Vulnerability scan
     runs-on: ubuntu-latest
