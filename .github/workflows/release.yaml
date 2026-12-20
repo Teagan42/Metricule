@@ -255,6 +255,8 @@ jobs:
           find artifacts -type f \( -name 'metricule-*' -o -name '*.spdx.json' \) \
             -exec cp {} release/ \;
           cp schemas/v1alpha1.schema.json release/
+          # Lets any image add Metricule with one ADD of releases/latest/download.
+          cp examples/wrapper/with-metricule.sh release/
           ls -l release
 
       - name: Upload to release
