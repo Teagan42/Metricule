@@ -148,3 +148,66 @@ jobs:
             --cap-drop ALL \
             --security-opt no-new-privileges:true \
             metricule:ci version
+
+  # The release publishes these application images with Metricule built in.
+  # Each is booted from an empty volume against this commit's Metricule.
+  wrapped-image:
+    name: Wrapped ${{ matrix.app }} image
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # A non-default PUID proves Metricule follows the database owner.
+          - app: tautulli
+            run_flags: -e PUID=1001 -e PGID=1001
+            data_dir: /config
+            database: /config/tautulli.db
+            port: 9713
+            metric: varken_tautulli_streams
+          - app: seerr
+            run_flags: --init
+            data_dir: /app/config
+            database: /app/config/db/db.sqlite3
+            port: 9714
+            metric: varken_overseerr_total
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Metricule image
+        run: docker build -t metricule:ci .
+
+      - name: Build wrapped image
+        run: |
+          docker build \
+            --build-context metricule=docker-image://metricule:ci \
+            -f examples/${{ matrix.app }}/Dockerfile \
+            -t ${{ matrix.app }}-metricule:ci \
+            examples
+
+      - name: Verify Metricule serves from inside the application container
+        run: |
+          set -euo pipefail
+          docker run -d --name app ${{ matrix.run_flags }} \
+            -v appdata:${{ matrix.data_dir }} \
+            -p ${{ matrix.port }}:${{ matrix.port }} \
+            ${{ matrix.app }}-metricule:ci
+
+          # Bounded wait: the application must create its database first.
+          for _ in $(seq 120); do
+            if curl -fs "localhost:${{ matrix.port }}/metrics" | grep -q '^${{ matrix.metric }}'; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fs "localhost:${{ matrix.port }}/metrics" | grep '^${{ matrix.metric }}'
+
+          owner=$(docker exec app stat -c %u "${{ matrix.database }}")
+          uid=$(docker top app -o pid,uid,args | awk '/metricule serve/ {print $2}')
+          echo "database owner: $owner, metricule uid: $uid"
+          test -n "$uid"
+          test "$uid" = "$owner"
+
+      - name: Container logs
+        if: failure()
+        run: docker logs app

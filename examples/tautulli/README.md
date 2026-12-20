@@ -22,7 +22,8 @@ docker run -d -v /srv/tautulli:/config -p 8181:8181 -p 9713:9713 tautulli-metric
 Metricule reads `tautulli.db` through Tautulli's own mount, so a volume only one node may
 attach, such as an RBD image, is never mapped twice. It starts once the database exists,
 runs as the database's owner (so `PUID` and `PGID` apply), and is restarted if it exits.
-Then scrape `:9713/metrics`.
+Then scrape `:9713/metrics`. Releases publish this image as
+`ghcr.io/teagan42/tautulli-metricule`, tagged `<tautulli>-metricule<version>`.
 [`examples/compose/seerr-tautulli`](../compose/seerr-tautulli/README.md) runs it with
 Prometheus and explains the wrapper.
 

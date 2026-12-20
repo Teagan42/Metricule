@@ -73,6 +73,19 @@ Build arguments `TAUTULLI_VERSION`, `SEERR_VERSION`, and `METRICULE_VERSION` pin
 upstream images. They default to `latest`, `latest`, and `0.10.1`. Metricule's image tags
 have no `v` prefix.
 
+## Published images
+
+Each Metricule release also publishes both images, built on the upstream's latest
+release, for `linux/amd64` and `linux/arm64`:
+
+| Image | Tags |
+|---|---|
+| `ghcr.io/teagan42/tautulli-metricule` | `<tautulli>-metricule<version>`, `<tautulli>`, `latest` |
+| `ghcr.io/teagan42/seerr-metricule` | `<seerr>-metricule<version>`, `<seerr>`, `latest` |
+
+Pin `v2.19.2-metricule0.11.0` style tags in production: they never move. To use them
+here instead of building, set `image:` to the published name and drop `build:`.
+
 ## Kubernetes
 
 A pod's containers share one volume attachment on one node, so on Kubernetes a sidecar

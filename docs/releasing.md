@@ -58,6 +58,26 @@ change bumps the minor version, not the major.
 4. The same workflow then calls `release.yaml`, which builds the binaries and the
    multi-architecture image, generates the SBOM, and attaches everything to the
    release.
+5. `release.yaml` also publishes application images with Metricule built in, from
+   `examples/tautulli/Dockerfile` and `examples/seerr/Dockerfile`. Each is based on
+   the upstream's latest GitHub release, and its Metricule stage is the image from
+   step 4, pinned by digest.
+
+| Image | Tags |
+|---|---|
+| `ghcr.io/teagan42/tautulli-metricule` | `<tautulli>-metricule<version>`, `<tautulli>`, `latest` |
+| `ghcr.io/teagan42/seerr-metricule` | `<seerr>-metricule<version>`, `<seerr>`, `latest` |
+
+For example, `v2.19.2-metricule0.11.0` is Tautulli v2.19.2 with Metricule 0.11.0, and
+never moves. `v2.19.2` and `latest` follow the newest Metricule release. The `<version>`
+part has no `v`, matching the Metricule image's own tags.
+
+A new package on GHCR starts private. After the first release that publishes these
+images, make each package public under the repository's package settings.
+
+To rebase the application images onto a newer upstream release without a new Metricule
+release, republish the current tag (see [Manual republish](#manual-republish)). A tag
+from before these images existed has no Dockerfiles, so its republish fails that job.
 
 `release.yaml` is a reusable workflow, not a tag-triggered one. A release created
 with `GITHUB_TOKEN` fires no `release` event, so the publish step is invoked

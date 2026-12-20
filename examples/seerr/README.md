@@ -22,7 +22,9 @@ docker run -d --init -v /srv/seerr:/app/config -p 5055:5055 -p 9714:9714 seerr-m
 
 Metricule reads `db.sqlite3` through Seerr's own mount, so a volume only one node may
 attach, such as an RBD image, is never mapped twice. It starts once the database exists,
-runs as `node` like Seerr, and is restarted if it exits. Then scrape `:9714/metrics`.
+runs as `node` like Seerr, and is restarted if it exits. Then scrape `:9714/metrics`. Releases
+publish this image as `ghcr.io/teagan42/seerr-metricule`, tagged
+`<seerr>-metricule<version>`.
 [`examples/compose/seerr-tautulli`](../compose/seerr-tautulli/README.md) runs it with
 Prometheus and explains the wrapper.
 
