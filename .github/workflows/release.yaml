@@ -124,6 +124,90 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
+  # Application images with Metricule built in (examples/<app>/Dockerfile), for
+  # stacks whose volumes cannot be attached by a second service.
+  wrapped-images:
+    name: Publish ${{ matrix.app }} image with Metricule
+    runs-on: ubuntu-latest
+    needs: image
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: tautulli
+            upstream_repo: Tautulli/Tautulli
+            version_arg: TAUTULLI_VERSION
+          - app: seerr
+            upstream_repo: seerr-team/seerr
+            version_arg: SEERR_VERSION
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      # Pins the base to the upstream's latest release tag, not its moving
+      # `latest`, so the published tag names exactly what is inside.
+      - name: Resolve versions
+        id: versions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          upstream=$(gh api "repos/${{ matrix.upstream_repo }}/releases/latest" --jq .tag_name)
+          {
+            echo "upstream=$upstream"
+            echo "metricule=${TAG#v}"
+            echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${{ matrix.app }}-metricule"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # <upstream>-metricule<version> never moves; <upstream> and latest follow
+      # the newest Metricule release.
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ steps.versions.outputs.image }}
+          tags: |
+            type=raw,value=${{ steps.versions.outputs.upstream }}-metricule${{ steps.versions.outputs.metricule }}
+            type=raw,value=${{ steps.versions.outputs.upstream }}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.title=${{ matrix.app }}-metricule
+            org.opencontainers.image.description=${{ matrix.upstream_repo }} ${{ steps.versions.outputs.upstream }} with Metricule ${{ steps.versions.outputs.metricule }}
+
+      # The metricule stage is replaced by the image the previous job pushed,
+      # by digest, so the wrapper carries exactly this release's binary.
+      - name: Build and push
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: examples
+          file: examples/${{ matrix.app }}/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            ${{ matrix.version_arg }}=${{ steps.versions.outputs.upstream }}
+          build-contexts: |
+            metricule=docker-image://${{ needs.image.outputs.image }}@${{ needs.image.outputs.digest }}
+          provenance: true
+          sbom: true
+
+      - uses: actions/attest-build-provenance@v1
+        with:
+          subject-name: ${{ steps.versions.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
   sbom:
     name: Generate SBOM
     runs-on: ubuntu-latest

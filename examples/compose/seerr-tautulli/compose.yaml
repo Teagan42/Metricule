@@ -1,0 +1,61 @@
+# Seerr and Tautulli with Metricule built into each image, and Prometheus
+# scraping both. Each exporter reads its database through the application's
+# own volume, so a single-attach volume (an RBD image, for example) is never
+# mapped by a second service or node.
+#
+# The images come from examples/tautulli/Dockerfile and examples/seerr/Dockerfile.
+# For `docker stack deploy`, build and push them first; Swarm ignores `build`.
+name: metricule-seerr-tautulli
+
+services:
+  tautulli:
+    image: ${REGISTRY:-local}/tautulli-metricule:${TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: tautulli/Dockerfile
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - tautulli-config:/config
+    ports:
+      - "127.0.0.1:8181:8181"
+      - "127.0.0.1:9713:9713"
+    restart: unless-stopped
+
+  seerr:
+    image: ${REGISTRY:-local}/seerr-metricule:${TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: seerr/Dockerfile
+    init: true
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - seerr-config:/app/config
+    ports:
+      - "127.0.0.1:5055:5055"
+      - "127.0.0.1:9714:9714"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.listen-address=:9090
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    depends_on:
+      - tautulli
+      - seerr
+    restart: unless-stopped
+
+volumes:
+  tautulli-config:
+  seerr-config:
+  promdata:
