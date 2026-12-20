@@ -2,7 +2,7 @@
 
 Reproduces the Tautulli metrics that [ajanis/varken](https://github.com/ajanis/varken)
 exposes on its Prometheus endpoint, by reading Tautulli's own SQLite database instead of
-its API. Metricule runs as a sidecar beside Tautulli, with no API key, no InfluxDB, and no
+its API. Metricule runs inside Tautulli's container, with no API key, no InfluxDB, and no
 Python service.
 
 Metric names and label names are Varken's, so existing Grafana dashboards keep working.
@@ -11,8 +11,22 @@ restored by a Prometheus relabel rule (see [Names](#names)).
 
 ## Run
 
-Mount Tautulli's config directory, which holds `tautulli.db`, and run as the uid that
-owns it:
+[`Dockerfile`](Dockerfile) builds `tautulli/tautulli` with Metricule and this config
+inside. Use it in place of the upstream image, with the same volume and environment:
+
+```sh
+docker build -f examples/tautulli/Dockerfile -t tautulli-metricule examples
+docker run -d -v /srv/tautulli:/config -p 8181:8181 -p 9713:9713 tautulli-metricule
+```
+
+Metricule reads `tautulli.db` through Tautulli's own mount, so a volume only one node may
+attach, such as an RBD image, is never mapped twice. It starts once the database exists,
+runs as the database's owner (so `PUID` and `PGID` apply), and is restarted if it exits.
+Then scrape `:9713/metrics`.
+[`examples/compose/seerr-tautulli`](../compose/seerr-tautulli/README.md) runs it with
+Prometheus and explains the wrapper.
+
+To run Metricule on its own, on the same host as the database:
 
 ```sh
 metricule validate --config examples/tautulli/metricule.yaml
@@ -20,11 +34,8 @@ metricule serve --config examples/tautulli/metricule.yaml
 ```
 
 The config expects the database at `/config/tautulli.db`, which is where the Tautulli
-image keeps it. Change `sources.tautulli.path` for a bare-metal install. Then scrape
-`:9713/metrics`.
-
-[`examples/compose/seerr-tautulli`](../compose/seerr-tautulli/README.md) runs Tautulli,
-this sidecar, and Prometheus together.
+image keeps it. Change `sources.tautulli.path` for a bare-metal install, and run as the
+uid that owns the file.
 
 Check one metric without starting the server:
 
@@ -132,5 +143,5 @@ every value Plex reports for these fields.
 **No history import.** Varken's `get_historical` backfilled InfluxDB once. Prometheus
 cannot ingest past samples through a scrape, so there is no equivalent.
 
-**One Plex server.** Tautulli monitors one server. Run one sidecar per Tautulli instance
-and give each its own `server` label.
+**One Plex server.** Tautulli monitors one server. Run Metricule in each Tautulli
+instance and give each its own `server` label.

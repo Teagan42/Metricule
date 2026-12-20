@@ -12,17 +12,30 @@ and per-request series carry `tmdb_id` instead of `title`.
 
 ## Run
 
+[`Dockerfile`](Dockerfile) builds `ghcr.io/seerr-team/seerr` with Metricule and this
+config inside. Use it in place of the upstream image, with the same volume:
+
+```sh
+docker build -f examples/seerr/Dockerfile -t seerr-metricule examples
+docker run -d --init -v /srv/seerr:/app/config -p 5055:5055 -p 9714:9714 seerr-metricule
+```
+
+Metricule reads `db.sqlite3` through Seerr's own mount, so a volume only one node may
+attach, such as an RBD image, is never mapped twice. It starts once the database exists,
+runs as `node` like Seerr, and is restarted if it exits. Then scrape `:9714/metrics`.
+[`examples/compose/seerr-tautulli`](../compose/seerr-tautulli/README.md) runs it with
+Prometheus and explains the wrapper.
+
+To run Metricule on its own, on the same host as the database:
+
 ```sh
 metricule validate --config examples/seerr/metricule.yaml
 metricule serve --config examples/seerr/metricule.yaml
 ```
 
 The config expects the database at `/app/config/db/db.sqlite3`, which is
-`$CONFIG_DIRECTORY/db/db.sqlite3` in the Seerr image. Seerr writes it as the `node` user,
-uid 1000, so run the sidecar as that uid. Scrape `:9714/metrics`.
-
-[`examples/compose/seerr-tautulli`](../compose/seerr-tautulli/README.md) runs Seerr, this
-sidecar, and Prometheus together.
+`$CONFIG_DIRECTORY/db/db.sqlite3` in the Seerr image. Run as uid 1000, Seerr's `node`
+user, which owns the file.
 
 A Seerr instance configured for PostgreSQL (`DB_TYPE=postgres`) needs a `postgres` source
 instead. The queries are standard SQL apart from `strftime` in `varken_overseerr_hash`.

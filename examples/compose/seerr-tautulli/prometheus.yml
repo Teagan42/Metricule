@@ -8,7 +8,7 @@ scrape_configs:
   - job_name: tautulli
     static_configs:
       - targets:
-          - metricule-tautulli:9713
+          - tautulli:9713
     metric_relabel_configs:
       - source_labels: [__name__]
         regex: varken_tautulli_streams
@@ -18,7 +18,7 @@ scrape_configs:
   - job_name: seerr
     static_configs:
       - targets:
-          - metricule-seerr:9714
+          - seerr:9714
     metric_relabel_configs:
       - source_labels: [__name__]
         regex: varken_overseerr_latest_requests

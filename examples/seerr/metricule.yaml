@@ -1,6 +1,6 @@
-# Seerr: Varken's Overseerr metrics, read from Seerr's SQLite database as a
-# sidecar. Seerr is the merged Overseerr/Jellyseerr project and keeps the
-# Overseerr schema.
+# Seerr: Varken's Overseerr metrics, read from Seerr's SQLite database.
+# Dockerfile builds this config into Seerr's own image. Seerr is the merged
+# Overseerr/Jellyseerr project and keeps the Overseerr schema.
 #
 # Metric names and labels match ajanis/varken's Prometheus exporter
 # (varken_overseerr_<field>), so existing dashboards keep working. Seerr does

@@ -1,4 +1,5 @@
-# Tautulli: Varken's Tautulli metrics, read from tautulli.db as a sidecar.
+# Tautulli: Varken's Tautulli metrics, read from tautulli.db. Dockerfile builds
+# this config into Tautulli's own image.
 #
 # Metric names and labels match ajanis/varken's Prometheus exporter
 # (varken_<measurement>_<field>), so existing dashboards keep working. Fields

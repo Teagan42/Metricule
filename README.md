@@ -188,7 +188,7 @@ M1 was the minimum viable release.
 - [Writing a source adapter](docs/adapter-development.md)
 - [Production Compose examples](examples/compose/postgres/README.md)
 - [Sonarr](examples/sonarr/README.md) and [Radarr](examples/radarr/README.md) — replacing Varken
-- [Tautulli](examples/tautulli/README.md) and [Seerr](examples/seerr/README.md) — replacing Varken from a SQLite sidecar ([Compose](examples/compose/seerr-tautulli/README.md))
+- [Tautulli](examples/tautulli/README.md) and [Seerr](examples/seerr/README.md) — replacing Varken from inside each application's container ([Compose](examples/compose/seerr-tautulli/README.md))
 - [Managed triggers](docs/triggers.md)
 - [Performance measurements](docs/performance.md)
 - [Release readiness](docs/release-readiness.md)
