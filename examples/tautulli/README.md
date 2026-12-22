@@ -107,7 +107,7 @@ These labels are absent, because Tautulli does not store or return them:
 `latitude`, `longitude`, and `location` (the city) come from Tautulli's
 `get_geoip_lookup`, which asks plex.tv. The database holds each stream's address but
 not its location, so the `varken_tautulli_hash` metric declares a
-[lookup](../../docs/configuration.md#lookups-sql-sources). The metric reads `sessions`
+[lookup](../../docs/configuration.md#lookups). The metric reads `sessions`
 as before, then calls the API once per distinct `ip_address` and caches the answer for
 six hours.
 

@@ -23,10 +23,14 @@
 // may reach any depth ("$.regions[*].pools[*]"), and may select scalars, in which
 // case a value of "$" is the scalar itself.
 //
+// QueryDefinition.Keys adds selectors that a lookup keys on (ADR 0014). They
+// evaluate like labels, except that no match stores a nil rather than omitting the
+// key, because a row without a key simply has nothing to look up.
+//
 // Resolved columns are keyed by the selector string itself, so the mapping engine
 // performs a plain column lookup for every source type (P7). Column order is the
-// value selector followed by label selectors sorted by label name, with duplicate
-// selectors collapsed into one column. Column.Type reports the observed JSON type,
+// value selector, then label selectors sorted by label name, then keys, with
+// duplicate selectors collapsed into one column. Column.Type reports the observed JSON type,
 // or "mixed" when rows disagree; it is diagnostic only.
 //
 // Per-row outcomes:

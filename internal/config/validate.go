@@ -554,8 +554,13 @@ func validateMapping(v *collector, path string, m *Metric, c *Config) {
 		}
 	}
 
+	lookupFields := m.LookupFields()
 	for _, name := range sortedKeys(m.Mapping.Labels) {
 		validateLabelName(v, mp+".labels", name)
+		// A lookup field is a column the enricher adds, never a selector.
+		if lookupFields[m.Mapping.Labels[name]] {
+			continue
+		}
 		if isJSON {
 			if err := selector.Valid(m.Mapping.Labels[name]); err != nil {
 				v.errorf(mp+".labels."+name, "%s", err)
@@ -586,15 +591,13 @@ func validateMapping(v *collector, path string, m *Metric, c *Config) {
 
 // Checks each lookup against its source and the metric it enriches.
 //
-// Lookups key on result columns, which only SQL results expose by name: an http
-// metric's columns are its selectors, so a lookup there could not name a key.
+// A lookup keys on a column name in a SQL metric and on a selector in an http
+// metric, matching how each names its result fields.
 func validateLookups(v *collector, path string, m *Metric, c *Config, caps CapabilityFunc) {
 	if len(m.Lookups) == 0 {
 		return
 	}
-	if s, ok := c.Sources[m.Source]; ok && s.Type == SourceHTTP {
-		v.errorf(path+".lookups", "lookups apply only to metrics on SQL sources")
-	}
+	isJSON := c.Sources[m.Source].Type == SourceHTTP
 
 	fieldOwner := map[string]string{}
 	for i := range m.Lookups {
@@ -610,6 +613,10 @@ func validateLookups(v *collector, path string, m *Metric, c *Config, caps Capab
 			switch {
 			case name == "":
 				v.errorf(lp+".params_from", "parameter name must not be empty")
+			case isJSON:
+				if err := selector.Valid(l.ParamsFrom[name]); err != nil {
+					v.errorf(lp+".params_from."+name, "%s", err)
+				}
 			case l.ParamsFrom[name] == "":
 				v.errorf(lp+".params_from."+name, "column name must not be empty")
 			}

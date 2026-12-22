@@ -144,7 +144,8 @@ type Metric struct {
 	// Request is used by HTTP sources. Mutually exclusive with Query.
 	Request *Request `yaml:"request,omitempty"`
 
-	// Lookups enrich each result row before mapping. SQL sources only.
+	// Lookups enrich each result row before mapping. Their fields are referenced
+	// from mapping.labels by name, for every source type.
 	Lookups []Lookup `yaml:"lookups,omitempty"`
 
 	Mapping Mapping `yaml:"mapping"`
@@ -173,7 +174,8 @@ type Request struct {
 type Lookup struct {
 	Source  string  `yaml:"source"`
 	Request Request `yaml:"request"`
-	// ParamsFrom maps a request parameter to the result column supplying its value.
+	// ParamsFrom maps a request parameter to the field supplying its value: a column
+	// name for SQL metrics, a selector for http metrics.
 	ParamsFrom map[string]string `yaml:"params_from"`
 	// Fields maps an output column to a selector evaluated against the response.
 	Fields map[string]string `yaml:"fields"`
@@ -185,6 +187,17 @@ type Lookup struct {
 	// Optional disables the lookup, with a warning, when its source cannot be built,
 	// such as when its credential is unset. Fields are then empty.
 	Optional bool `yaml:"optional,omitempty"`
+}
+
+// LookupFields reports the field names the metric's lookups add to each row.
+func (m *Metric) LookupFields() map[string]bool {
+	out := map[string]bool{}
+	for _, l := range m.Lookups {
+		for name := range l.Fields {
+			out[name] = true
+		}
+	}
+	return out
 }
 
 // NullPolicy selects handling for null numeric values (§12.4).

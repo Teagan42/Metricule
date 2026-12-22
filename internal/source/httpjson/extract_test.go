@@ -292,3 +292,33 @@ func TestMalformedJSONRejected(t *testing.T) {
 		})
 	}
 }
+
+// Lookup keys resolve as extra columns. A row without the key gets a present nil,
+// and a key shared with a label stays one column with the label's semantics.
+func TestLookupKeysResolveAsColumns(t *testing.T) {
+	t.Parallel()
+
+	srv := jsonServer(t, `{"clients":[{"name":"a","ip":"8.8.8.8"},{"name":"b"}]}`)
+	s := newSource(t, source.HTTPSettings{BaseURL: srv.URL})
+	spec := compile(t, s, source.QueryDefinition{
+		Rows:   "$.clients[*]",
+		Value:  "$.name",
+		Labels: map[string]string{"client": "$.name"},
+		Keys:   []string{"$.ip", "$.name"},
+	})
+
+	rs := query(t, s, spec, 10)
+	want := source.ResultSet{
+		Columns: []source.Column{
+			{Name: "$.name", Type: "string"},
+			{Name: "$.ip", Type: "string"},
+		},
+		Rows: []source.Row{
+			{"$.name": "a", "$.ip": "8.8.8.8"},
+			{"$.name": "b", "$.ip": nil},
+		},
+	}
+	if !reflect.DeepEqual(rs, want) {
+		t.Fatalf("ResultSet = %+v, want %+v", rs, want)
+	}
+}

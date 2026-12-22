@@ -20,7 +20,10 @@ type extractor struct {
 	// labels maps label name to its selector. Several labels may share a selector,
 	// which yields one shared column.
 	labels map[string]*selector.Selector
-	// columns is the deterministic column order: value first, then labels by name.
+	// keys are lookup-key selectors that no value or label already resolves.
+	keys []*selector.Selector
+	// columns is the deterministic column order: value first, then labels by name,
+	// then keys in declared order.
 	columns []string
 }
 
@@ -54,6 +57,18 @@ func compileExtractor(def source.QueryDefinition) (*extractor, error) {
 			seen[raw] = struct{}{}
 			ex.columns = append(ex.columns, raw)
 		}
+	}
+	for _, raw := range def.Keys {
+		if _, dup := seen[raw]; dup {
+			continue
+		}
+		sel, perr := selector.Parse(raw)
+		if perr != nil {
+			return nil, fmt.Errorf("lookup key %s: %w", raw, perr)
+		}
+		seen[raw] = struct{}{}
+		ex.keys = append(ex.keys, sel)
+		ex.columns = append(ex.columns, raw)
 	}
 	return ex, nil
 }
@@ -104,6 +119,16 @@ func (e *extractor) fill(row source.Row, types map[string]string, node any) erro
 		sel := e.labels[name]
 		if err := e.set(row, types, sel.String(), sel, node, "mapping.labels."+name); err != nil {
 			return err
+		}
+	}
+	for _, sel := range e.keys {
+		column := sel.String()
+		if err := e.set(row, types, column, sel, node, "lookup key "+column); err != nil {
+			return err
+		}
+		// A row without the key has nothing to look up; it is not a mapping error.
+		if _, ok := row[column]; !ok {
+			row[column] = nil
 		}
 	}
 	return nil

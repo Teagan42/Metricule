@@ -336,7 +336,7 @@ Prefer `api_key`.
 | `source` | string | yes | — | Name of a declared source. |
 | `query` | object | for SQL sources | — | SQL definition. Rejected for `http` sources. |
 | `request` | object | for `http` sources | — | HTTP request definition. Rejected for SQL sources. |
-| `lookups` | list | no | `[]` | Per-row enrichment from an `http` source. SQL sources only. See [`lookups`](#lookups-sql-sources). |
+| `lookups` | list | no | `[]` | Per-row enrichment from an `http` source. See [`lookups`](#lookups). |
 | `mapping` | object | yes | — | How a result becomes samples. |
 | `collect` | object | no | `mode: poll` with inherited timings | Scheduling. |
 | `limits` | object | no | inherits `defaults.limits` | Per-metric bounds, inherited field by field. |
@@ -419,12 +419,12 @@ and result shape are not checked offline — that needs a live connection, which
 | `params` | map | no | `{}` | Query-string parameters. |
 | `headers` | map | no | `{}` | Per-request headers, in addition to the source's. |
 
-### `lookups` (SQL sources)
+### `lookups`
 
-A lookup adds fields to every row of a SQL result by calling an `http` source once per
-distinct key, with request parameters taken from that row. `mapping` then reads the
-fields like any other column. Use it when the database stores a key but not what it
-resolves to, such as an IP address whose location only an API knows.
+A lookup adds fields to every row of a result by calling an `http` source once per
+distinct key, with request parameters taken from that row. `mapping.labels` then reads
+each field by its name. Use it when a source holds a key but not what it resolves to,
+such as an IP address whose location only an API knows.
 
 ```yaml
 lookups:
@@ -449,17 +449,39 @@ mapping:
 |---|---|---|---|---|
 | `source` | string | yes | — | An `http` source. Its authentication, `allowed_paths`, response limit, and retries apply. |
 | `request` | object | yes | — | Same fields as [`request`](#request-http-sources). `params` holds the static parameters. |
-| `params_from` | map | yes | — | Request parameter to the result column supplying its value. A parameter may not also appear in `request.params`. |
-| `fields` | map | yes | — | Output column to an RFC 9535 JSONPath evaluated against the response. Names follow label-name rules and must be unique across a metric's lookups. |
+| `params_from` | map | yes | — | Request parameter to the field supplying its value: a column name for SQL metrics, an RFC 9535 JSONPath relative to the row for `http` metrics. The selector need not appear in `mapping`. A parameter may not also appear in `request.params`. |
+| `fields` | map | yes | — | Output field to an RFC 9535 JSONPath evaluated against the response. Names follow label-name rules and must be unique across a metric's lookups. |
 | `cache_ttl` | duration | no | `1h` | How long a response is reused for the same parameters. |
 | `max_cache_entries` | integer | no | `1000` | Cache bound. When full, expired entries go first, then the soonest to expire. |
 | `timeout` | duration | no | `2s` | Budget for all of one collection's lookups together. Must be shorter than `collect.timeout`. |
 | `optional` | boolean | no | `false` | When the source cannot be built at startup, typically because its credential is unset, disable the lookup with a warning instead of failing. |
 
+In `mapping.labels`, a value that names a lookup field reads that field, on every source
+type. Field names are plain identifiers and selectors begin with `$`, so the two cannot
+be confused. On an `http` metric, the lookup source may be the metric's own source.
+
+```yaml
+# http metric: key on a selector, read the field by name
+lookups:
+  - source: api
+    request: { path: /geo }
+    params_from:
+      ip: "$.ip"
+    fields:
+      city: "$.city"
+mapping:
+  rows: "$.clients[*]"
+  value: "$.bytes"
+  labels:
+    client: "$.name"
+    city: city
+```
+
 Lookups run during collection, after the query and before mapping, so a scrape never
 waits on one. They degrade rather than fail:
 
-- A row whose key column is empty or null makes no request.
+- A row whose key is empty or null makes no request, and neither does an `http` row
+  whose key selector matches nothing.
 - A field that matches nothing or matches null is set to an empty string, so a label
   built from it is empty and dropped by Prometheus. Nothing is invented (P3).
 - The first failed request in a collection stops further requests until the next
@@ -468,7 +490,7 @@ waits on one. They degrade rather than fail:
 - Successful responses are cached, including ones whose fields matched nothing. Failed
   requests are not.
 
-The collection fails only when the result has no column named in `params_from`, when
+The collection fails only when a SQL result has no column named in `params_from`, when
 a field name collides with a result column, or when the collection itself is
 cancelled. `metricule_lookups_total{collection,source,result}` counts each row's
 outcome as `cached`, `fetched`, `failed`, or `skipped`. A lookup that starts failing

@@ -184,6 +184,12 @@ type QueryDefinition struct {
 	Rows   string
 	Value  string
 	Labels map[string]string
+
+	// Keys are further selectors resolved into columns, keyed like Labels, so a
+	// lookup can key on a value the mapping does not export. A key that matches
+	// nothing in a row is a present nil: that row has nothing to look up.
+	// Adapters whose columns are already named ignore Keys.
+	Keys []string
 }
 
 // QuerySpec is a compiled, adapter-specific query. Opaque outside its adapter.

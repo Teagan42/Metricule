@@ -324,7 +324,7 @@
         },
         "lookups": {
           "type": "array",
-          "description": "Per-row enrichment from an http source. SQL-source metrics only.",
+          "description": "Per-row enrichment from an http source. mapping.labels reads each field by name.",
           "items": { "$ref": "#/$defs/lookup" }
         },
         "mapping": { "$ref": "#/$defs/mapping" },
@@ -353,7 +353,7 @@
         },
         "params_from": {
           "type": "object",
-          "description": "Request parameter name to the result column supplying its value.",
+          "description": "Request parameter name to the field supplying its value: a column for SQL metrics, a JSONPath for http metrics.",
           "minProperties": 1,
           "additionalProperties": { "type": "string", "minLength": 1 }
         },

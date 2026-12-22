@@ -166,10 +166,7 @@ func compileLookups(m *config.Metric, sources map[string]source.Source, log *slo
 			Logger:     log,
 			Now:        time.Now,
 		}
-		for name := range l.Fields {
-			spec.Fields = append(spec.Fields, name)
-		}
-		sort.Strings(spec.Fields)
+		spec.Fields = sortedKeys(l.Fields)
 
 		src, ok := sources[l.Source]
 		switch {
@@ -185,18 +182,13 @@ func compileLookups(m *config.Metric, sources map[string]source.Source, log *slo
 			return nil, fmt.Errorf("lookups[%d]: source %q does not support lookups", i, l.Source)
 		}
 
-		dynamic := make([]string, 0, len(l.ParamsFrom))
-		for name := range l.ParamsFrom {
-			dynamic = append(dynamic, name)
-		}
-		sort.Strings(dynamic)
 		q, err := ls.CompileLookup(source.LookupDefinition{
 			MetricName: m.Name,
 			Method:     l.Request.Method,
 			Path:       l.Request.Path,
 			Params:     l.Request.Params,
 			Headers:    l.Request.Headers,
-			Dynamic:    dynamic,
+			Dynamic:    sortedKeys(l.ParamsFrom),
 			Fields:     l.Fields,
 		})
 		if err != nil {
@@ -214,13 +206,40 @@ type disabledQuery struct{}
 // Describe reports why the lookup makes no requests.
 func (disabledQuery) Describe() string { return "disabled: source unavailable" }
 
+func sortedKeys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // Builds the source-agnostic query definition for a metric.
+//
+// Labels reading a lookup field are withheld: the enricher supplies that column
+// after the query, so the adapter must not try to resolve it.
 func queryDefinition(m *config.Metric) source.QueryDefinition {
+	fields := m.LookupFields()
+	labels := make(map[string]string, len(m.Mapping.Labels))
+	for name, ref := range m.Mapping.Labels {
+		if !fields[ref] {
+			labels[name] = ref
+		}
+	}
+	var keys []string
+	for _, l := range m.Lookups {
+		for _, param := range sortedKeys(l.ParamsFrom) {
+			keys = append(keys, l.ParamsFrom[param])
+		}
+	}
+
 	def := source.QueryDefinition{
 		MetricName: m.Name,
 		Rows:       m.Mapping.Rows,
 		Value:      m.Mapping.Value,
-		Labels:     m.Mapping.Labels,
+		Labels:     labels,
+		Keys:       keys,
 	}
 	if m.Query != nil {
 		def.SQL = m.Query.SQL

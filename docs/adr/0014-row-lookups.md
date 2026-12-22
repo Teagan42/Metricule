@@ -1,4 +1,4 @@
-# ADR 0014: Per-row lookups enrich SQL results from an http source
+# ADR 0014: Per-row lookups enrich results from an http source
 
 Status: Accepted
 Date: 2026-12-20
@@ -17,11 +17,19 @@ source's rows.
 
 ## Decision
 
-A metric on a SQL source may declare `lookups`. Each names an `http` source, a
-request, `params_from` (request parameter to result column), and `fields` (output
-column to a JSONPath). After the query and before mapping, the collector calls the
+Any metric may declare `lookups`. Each names an `http` source, a request,
+`params_from` (request parameter to the field holding its value), and `fields` (output
+field to a JSONPath). After the query and before mapping, the collector calls the
 lookup source once per distinct parameter set and adds the fields to every row.
-`mapping` reads them as ordinary columns.
+`mapping.labels` reads a field by its name.
+
+- **Keys.** A SQL metric keys on a column name. An `http` metric keys on a selector
+  relative to the row, passed to the adapter as `QueryDefinition.Keys` so it is
+  resolved even when the mapping does not export it. A key that matches nothing is a
+  present nil: that row makes no request.
+- **Field references.** A label value naming a lookup field is withheld from the
+  adapter and validated as a field, not a selector. Field names are identifiers and
+  selectors begin with `$`, so the two never collide.
 
 - **Contract.** `source.LookupSource` is a new optional interface, advertised by
   `Capabilities.Lookups` and declared for `http`. Like `Query`, a lookup is compiled at
@@ -50,8 +58,8 @@ lookup source once per distinct parameter set and adds the fields to every row.
 
 - One shipped configuration serves both cases: the Tautulli example adds geo labels
   when `TAUTULLI_API_KEY` is set, and runs unchanged without it.
-- Lookups attach only to SQL metrics, because only SQL results name their columns. An
-  `http` metric's columns are its selectors.
+- On an `http` metric, `value`, `rows`, and histogram fields remain selectors, so lookup
+  fields reach the output only as labels. A SQL metric can also map one as its value.
 - Requests run sequentially. A large set of new keys can exhaust the budget, and the
   cache fills in over the next collections. A concurrency setting can be added later
   without changing the contract.

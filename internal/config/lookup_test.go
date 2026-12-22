@@ -129,8 +129,21 @@ func TestLookupValidation(t *testing.T) {
 			want: "must be greater than zero",
 		},
 		{
-			name: "http_metric",
-			doc: httpDoc("", `  - name: app_thing
+			name: "http_metric_key_not_a_selector",
+			doc:  httpDoc("", strings.Replace(httpLookupMetric, `ip: "$.ip"`, `ip: ip`, 1)),
+			path: "metrics[0].lookups[0].params_from.ip",
+			want: "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := parseInvalid(t, tc.doc)
+			requireDiagnostic(t, ds, tc.path, tc.want)
+		})
+	}
+}
+
+const httpLookupMetric = `  - name: app_thing
     help: A thing
     type: gauge
     source: api
@@ -145,17 +158,17 @@ func TestLookupValidation(t *testing.T) {
         fields:
           city: "$.city"
     mapping:
+      rows: "$.clients[*]"
       value: "$.value"
-`),
-			path: "metrics[0].lookups",
-			want: "lookups apply only to metrics on SQL sources",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			ds := parseInvalid(t, tc.doc)
-			requireDiagnostic(t, ds, tc.path, tc.want)
-		})
+      labels:
+        client: "$.name"
+        city: city
+`
+
+// An http metric keys on a selector and reads lookup fields by name.
+func TestLookupOnHTTPMetric(t *testing.T) {
+	if _, _, err := Parse([]byte(httpDoc("", httpLookupMetric)), source.CapabilitiesFor); err != nil {
+		t.Fatalf("parse: %v", err)
 	}
 }
 
