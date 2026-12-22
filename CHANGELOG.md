@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.11.0](https://github.com/Teagan42/Metricule/compare/v0.10.1...v0.11.0) (2026-12-22)
+
+
+### Features
+
+* **examples:** download metricule at startup in the entrypoint wrapper ([#54](https://github.com/Teagan42/Metricule/issues/54)) ([8031784](https://github.com/Teagan42/Metricule/commit/8031784fc5270949c8d7851fb5527882c04adf2d))
+* **examples:** publish tautulli and seerr images with metricule built in ([#52](https://github.com/Teagan42/Metricule/issues/52)) ([3982ca0](https://github.com/Teagan42/Metricule/commit/3982ca07c04923c0e242ca24e5fe1348032bfab6))
+* **source:** enrich result rows with per-row http lookups ([#55](https://github.com/Teagan42/Metricule/issues/55)) ([7f49b9b](https://github.com/Teagan42/Metricule/commit/7f49b9bd6839a8cfe9f64365a658068a796fd866))
+
 ## [0.10.1](https://github.com/Teagan42/Metricule/compare/v0.10.0...v0.10.1) (2026-11-15)
 
 
