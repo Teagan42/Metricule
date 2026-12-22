@@ -21,6 +21,7 @@ new record here.
 | [0011](0011-hot-configuration-reload.md) | Hot configuration reload by generation swap | Accepted |
 | [0012](0012-persisted-histogram-buckets.md) | Histograms from persisted cumulative buckets | Accepted |
 | [0013](0013-multi-file-configuration.md) | Configuration split across files | Accepted |
+| [0014](0014-row-lookups.md) | Per-row lookups enrich results from an http source | Accepted |
 
 ## Format
 

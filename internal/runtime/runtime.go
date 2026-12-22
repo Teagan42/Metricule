@@ -101,12 +101,12 @@ func (r *Runtime) buildGeneration(cfg *config.Config) (*generation, error) {
 		return nil, err
 	}
 
-	sources, err := BuildSources(cfg)
+	sources, err := BuildSources(cfg, r.log)
 	if err != nil {
 		return nil, err
 	}
 
-	plans, err := compilePlans(cfg, sources, r.log)
+	plans, err := compilePlans(cfg, sources, r.log, r.metrics)
 	if err != nil {
 		closeSources(r.log, sources)
 		return nil, err
@@ -292,7 +292,7 @@ func (r *Runtime) Reload(ctx context.Context, cfg *config.Config) error {
 }
 
 func (r *Runtime) openGeneration(ctx context.Context, gen *generation) error {
-	for _, name := range sortedNames(gen.cfg.Sources) {
+	for _, name := range sortedSourceNames(gen.sources) {
 		src := gen.sources[name]
 
 		openCtx, cancel := context.WithTimeout(ctx, openTimeout)

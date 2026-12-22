@@ -317,6 +317,7 @@ func validateMetrics(v *collector, c *Config, caps CapabilityFunc) {
 		validateMetricSource(v, path, m, c, caps)
 		validateMapping(v, path, m, c)
 		validateCollect(v, path, m)
+		validateLookups(v, path, m, c, caps)
 
 		if m.Help == "" {
 			v.errorf(path+".help", "required field is missing")
@@ -553,8 +554,13 @@ func validateMapping(v *collector, path string, m *Metric, c *Config) {
 		}
 	}
 
+	lookupFields := m.LookupFields()
 	for _, name := range sortedKeys(m.Mapping.Labels) {
 		validateLabelName(v, mp+".labels", name)
+		// A lookup field is a column the enricher adds, never a selector.
+		if lookupFields[m.Mapping.Labels[name]] {
+			continue
+		}
 		if isJSON {
 			if err := selector.Valid(m.Mapping.Labels[name]); err != nil {
 				v.errorf(mp+".labels."+name, "%s", err)
@@ -580,6 +586,101 @@ func validateMapping(v *collector, path string, m *Metric, c *Config) {
 	case NullFail, NullOmit:
 	default:
 		v.errorf(mp+".null", "unsupported policy %q (supported: fail, omit)", m.Mapping.Null)
+	}
+}
+
+// Checks each lookup against its source and the metric it enriches.
+//
+// A lookup keys on a column name in a SQL metric and on a selector in an http
+// metric, matching how each names its result fields.
+func validateLookups(v *collector, path string, m *Metric, c *Config, caps CapabilityFunc) {
+	if len(m.Lookups) == 0 {
+		return
+	}
+	isJSON := c.Sources[m.Source].Type == SourceHTTP
+
+	fieldOwner := map[string]string{}
+	for i := range m.Lookups {
+		l := &m.Lookups[i]
+		lp := fmt.Sprintf("%s.lookups[%d]", path, i)
+
+		validateLookupSource(v, lp, l, c, caps)
+
+		if len(l.ParamsFrom) == 0 {
+			v.errorf(lp+".params_from", "at least one parameter is required")
+		}
+		for _, name := range sortedKeys(l.ParamsFrom) {
+			switch {
+			case name == "":
+				v.errorf(lp+".params_from", "parameter name must not be empty")
+			case isJSON:
+				if err := selector.Valid(l.ParamsFrom[name]); err != nil {
+					v.errorf(lp+".params_from."+name, "%s", err)
+				}
+			case l.ParamsFrom[name] == "":
+				v.errorf(lp+".params_from."+name, "column name must not be empty")
+			}
+			if _, static := l.Request.Params[name]; static {
+				v.errorf(lp+".params_from."+name, "parameter %q is also set in request.params", name)
+			}
+		}
+
+		if len(l.Fields) == 0 {
+			v.errorf(lp+".fields", "at least one field is required")
+		}
+		for _, name := range sortedKeys(l.Fields) {
+			fp := lp + ".fields." + name
+			if !labelNameRe.MatchString(name) {
+				v.errorf(fp, "field name %q must match %s", name, labelNameRe)
+			}
+			if err := selector.Valid(l.Fields[name]); err != nil {
+				v.errorf(fp, "%s", err)
+			}
+			if prev, dup := fieldOwner[name]; dup {
+				v.errorf(fp, "field %q is already produced by %s", name, v.at(prev))
+			} else {
+				fieldOwner[name] = lp
+			}
+		}
+
+		if l.CacheTTL <= 0 {
+			v.errorf(lp+".cache_ttl", "must be greater than zero")
+		}
+		if l.MaxCacheEntries <= 0 {
+			v.errorf(lp+".max_cache_entries", "must be greater than zero")
+		}
+		switch {
+		case l.Timeout <= 0:
+			v.errorf(lp+".timeout", "must be greater than zero")
+		case l.Timeout >= m.Collect.Timeout:
+			// The query and mapping share the collection timeout, so an equal lookup
+			// budget could fail every collection instead of degrading its fields.
+			v.errorf(lp+".timeout", "%s must be shorter than collect.timeout %s", l.Timeout, m.Collect.Timeout)
+		}
+	}
+}
+
+func validateLookupSource(v *collector, lp string, l *Lookup, c *Config, caps CapabilityFunc) {
+	if l.Source == "" {
+		v.errorf(lp+".source", "required field is missing")
+		return
+	}
+	s, ok := c.Sources[l.Source]
+	if !ok {
+		v.errorf(lp+".source", "unknown source %q (declared: %v)", l.Source, sortedKeys(c.Sources))
+		return
+	}
+	if s.Type != SourceHTTP {
+		v.errorf(lp+".source", "source %q is type %s; lookups require an http source", l.Source, s.Type)
+		return
+	}
+	validateRequest(v, lp+".request", &l.Request, s.HTTP)
+
+	if caps == nil {
+		return
+	}
+	if adapterCaps, ok := caps(string(s.Type)); ok && !adapterCaps.Lookups {
+		v.errorf(lp+".source", "source type %q does not support lookups", s.Type)
 	}
 }
 

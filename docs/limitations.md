@@ -187,17 +187,31 @@ token refresh, or XML. Cross-origin redirects are always refused, regardless of
 ### HTTP: request parameters are static, and there is no pagination
 
 `request.params` and `request.headers` hold literal strings. Nothing is templated, so
-a parameter cannot be computed at collection time. A relative date window — the
+a parameter cannot be computed at collection time. The one exception is a
+[lookup](configuration.md#lookups), whose `params_from` copies values from each result
+row. A relative date window — the
 `start=<today - 7d>&end=<today>` form that calendar and report endpoints usually want
 — is therefore not expressible.
 
-Each collection issues exactly one request. An endpoint that pages its results yields
+Each collection issues exactly one request for the metric itself, plus any lookups. An
+endpoint that pages its results yields
 only the first page, bounded by whatever `pageSize` the configuration passes. Prefer an
 endpoint that reports a server-side total: reading `$.totalRecords` with `pageSize=1`
 is both correct and cheap, whereas counting a paged collection is not possible at all,
 because selectors extract values and never aggregate.
 
 See [`examples/sonarr`](../examples/sonarr/README.md) for both limits in practice.
+
+### Lookups: one request at a time, fields feed labels
+
+Requests run one after another within the lookup's `timeout`. A result with many new
+keys can exhaust the budget on its first collection and fill the rest on later ones, as
+the cache warms. A failed request is not cached, so an upstream that is down costs at
+most one request per collection.
+
+On an `http` metric, `value`, `rows`, and histogram fields must still be selectors, so
+lookup fields reach the output only through `mapping.labels`. A SQL metric can also
+use a lookup field as its value, because every SQL mapping field is a column name.
 
 ## Configuration
 

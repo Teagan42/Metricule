@@ -71,6 +71,22 @@ const (
 	TriggerRetry Trigger = "retry"
 )
 
+// LookupResult labels how one row's lookup was satisfied. Closed set (§13).
+type LookupResult string
+
+// Lookup outcomes.
+const (
+	// LookupCached was answered from the lookup cache without a request.
+	LookupCached LookupResult = "cached"
+	// LookupFetched completed a request, whether or not its fields matched.
+	LookupFetched LookupResult = "fetched"
+	// LookupFailed attempted a request that failed.
+	LookupFailed LookupResult = "failed"
+	// LookupSkipped made no request: the key was empty, the lookup is disabled, the
+	// time budget ran out, or an earlier request in the collection failed.
+	LookupSkipped LookupResult = "skipped"
+)
+
 // Collection outcomes, used as the result label on duration observations.
 const (
 	resultSuccess = "success"
@@ -96,6 +112,8 @@ type Metrics struct {
 
 	mappingErrors         *prometheus.CounterVec
 	cardinalityRejections *prometheus.CounterVec
+
+	lookups *prometheus.CounterVec
 
 	httpRequests *prometheus.CounterVec
 	httpDuration *prometheus.HistogramVec
@@ -155,6 +173,9 @@ func New(reg prometheus.Registerer, info version.Info) *Metrics {
 			"Total mapping failures by reason.", "collection", "reason"),
 		cardinalityRejections: f.counter("cardinality_rejections_total",
 			"Total collections rejected for exceeding a cardinality limit.", "collection"),
+
+		lookups: f.counter("lookups_total",
+			"Total row lookups by how each was satisfied.", "collection", "source", "result"),
 
 		httpRequests: f.counter("http_requests_total",
 			"Total HTTP requests served by the exporter.", "path", "code"),
@@ -231,6 +252,14 @@ func (m *Metrics) MappingFailed(collection string, reason Reason) {
 // CardinalityRejected counts a collection rejected for exceeding a series cap.
 func (m *Metrics) CardinalityRejected(collection string) {
 	m.cardinalityRejections.WithLabelValues(collection).Inc()
+}
+
+// LookupsCompleted counts n row lookups that ended with one result.
+func (m *Metrics) LookupsCompleted(collection, source string, result LookupResult, n int) {
+	if n <= 0 {
+		return
+	}
+	m.lookups.WithLabelValues(collection, source, string(result)).Add(float64(n))
 }
 
 // SetSnapshotAge publishes the age of the current snapshot.

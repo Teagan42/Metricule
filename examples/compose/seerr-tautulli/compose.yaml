@@ -17,6 +17,8 @@ services:
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
       TZ: ${TZ:-UTC}
+      # Optional: enables the geo labels on varken_tautulli_hash.
+      TAUTULLI_API_KEY: ${TAUTULLI_API_KEY:-}
     volumes:
       - tautulli-config:/config
     ports:
