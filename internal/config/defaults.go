@@ -41,6 +41,10 @@ const (
 	DefaultMaxRedirects = 0
 
 	DefaultTriggerSchema = "metricule"
+
+	DefaultLookupCacheTTL        = time.Hour
+	DefaultLookupMaxCacheEntries = 1000
+	DefaultLookupTimeout         = 2 * time.Second
 )
 
 // ApplyDefaults fills unset fields from document defaults and built-in constants.
@@ -202,5 +206,14 @@ func (d defaulter) metric(m *Metric, path string, defs Defaults) {
 
 	if m.Request != nil {
 		d.str(&m.Request.Method, path+".request.method", http.MethodGet)
+	}
+
+	for i := range m.Lookups {
+		l := &m.Lookups[i]
+		lp := fmt.Sprintf("%s.lookups[%d]", path, i)
+		d.str(&l.Request.Method, lp+".request.method", http.MethodGet)
+		d.dur(&l.CacheTTL, lp+".cache_ttl", DefaultLookupCacheTTL)
+		d.num(&l.MaxCacheEntries, lp+".max_cache_entries", DefaultLookupMaxCacheEntries)
+		d.dur(&l.Timeout, lp+".timeout", DefaultLookupTimeout)
 	}
 }

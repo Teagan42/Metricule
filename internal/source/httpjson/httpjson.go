@@ -121,10 +121,10 @@ func (s *Source) ID() string { return s.id }
 // Type returns the adapter type identifier.
 func (s *Source) Type() string { return source.TypeHTTP }
 
-// Capabilities reports query and poll support. No change observation exists for a
-// plain JSON endpoint, so notify and change-token modes stay false (§11, AD-008).
+// Capabilities reports query, poll, and lookup support. No change observation exists
+// for a plain JSON endpoint, so notify and change-token modes stay false (§11, AD-008).
 func (s *Source) Capabilities() source.Capabilities {
-	return source.Capabilities{Query: true, Poll: true}
+	return source.Capabilities{Query: true, Poll: true, Lookups: true}
 }
 
 // Rejects a base URL that cannot be joined with a request path unambiguously, or

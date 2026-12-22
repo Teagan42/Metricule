@@ -187,7 +187,9 @@ token refresh, or XML. Cross-origin redirects are always refused, regardless of
 ### HTTP: request parameters are static, and there is no pagination
 
 `request.params` and `request.headers` hold literal strings. Nothing is templated, so
-a parameter cannot be computed at collection time. A relative date window — the
+a parameter cannot be computed at collection time. The one exception is a
+[lookup](configuration.md#lookups-sql-sources), whose `params_from` copies values from
+a SQL result row. A relative date window — the
 `start=<today - 7d>&end=<today>` form that calendar and report endpoints usually want
 — is therefore not expressible.
 
@@ -198,6 +200,17 @@ is both correct and cheap, whereas counting a paged collection is not possible a
 because selectors extract values and never aggregate.
 
 See [`examples/sonarr`](../examples/sonarr/README.md) for both limits in practice.
+
+### Lookups: SQL metrics only, one request at a time
+
+A lookup's key comes from a named result column, and only SQL results name their
+columns; an `http` metric's columns are its selectors. So lookups attach to metrics on
+SQL sources only.
+
+Requests run one after another within the lookup's `timeout`. A result with many new
+keys can exhaust the budget on its first collection and fill the rest on later ones, as
+the cache warms. A failed request is not cached, so an upstream that is down costs at
+most one request per collection.
 
 ## Configuration
 

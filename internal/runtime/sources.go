@@ -6,6 +6,7 @@ package runtime
 
 import (
 	"fmt"
+	"log/slog"
 	"sort"
 
 	"github.com/teagan42/metricule/internal/config"
@@ -15,17 +16,45 @@ import (
 // BuildSources constructs every configured source.
 //
 // Secrets resolve here, which is the first point at which a missing environment
-// variable or unreadable secret file becomes an error (§5.4).
-func BuildSources(cfg *config.Config) (map[string]source.Source, error) {
+// variable or unreadable secret file becomes an error (§5.4). A source used only by
+// optional lookups is left out with a warning instead, which disables those lookups.
+func BuildSources(cfg *config.Config, log *slog.Logger) (map[string]source.Source, error) {
+	optional := optionalOnlySources(cfg)
 	out := make(map[string]source.Source, len(cfg.Sources))
 	for _, name := range sortedNames(cfg.Sources) {
 		s, err := BuildSource(name, cfg.Sources[name])
 		if err != nil {
+			if optional[name] {
+				log.Warn("optional lookup source unavailable; its lookups are disabled",
+					"source", name, "error", err)
+				continue
+			}
+			closeSources(log, out)
 			return nil, err
 		}
 		out[name] = s
 	}
 	return out, nil
+}
+
+// Reports the sources that nothing but optional lookups depends on.
+func optionalOnlySources(cfg *config.Config) map[string]bool {
+	optional := map[string]bool{}
+	required := map[string]bool{}
+	for _, m := range cfg.Metrics {
+		required[m.Source] = true
+		for _, l := range m.Lookups {
+			if l.Optional {
+				optional[l.Source] = true
+			} else {
+				required[l.Source] = true
+			}
+		}
+	}
+	for name := range required {
+		delete(optional, name)
+	}
+	return optional
 }
 
 // BuildSource constructs one source from its configuration.

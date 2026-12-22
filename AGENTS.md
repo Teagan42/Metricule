@@ -51,7 +51,7 @@ route through Agent 0.
 |---|---|---|
 | 0 | Technical lead | Interfaces, config contract, ADRs, integration |
 | 1 | Configuration & CLI | `internal/config`, `cmd/metricule`, `schemas/` |
-| 2 | Scheduler & snapshots | `internal/collect`, `internal/snapshot` |
+| 2 | Scheduler & snapshots | `internal/collect`, `internal/snapshot`, `internal/lookup` |
 | 3 | Mapping & exporter | `internal/mapping`, `internal/exporter` |
 | 4 | PostgreSQL adapter | `internal/source/postgres` |
 | 5 | SQLite adapter | `internal/source/sqlite` |
@@ -76,10 +76,11 @@ telemetry -> telemetry/reason, version
 telemetry/reason -> (nothing)
 collect   -> config, source, snapshot, telemetry
 mapping   -> config, snapshot, telemetry
+lookup    -> source, telemetry
 snapshot  -> (nothing internal)
 exporter  -> config, snapshot, telemetry
-runtime   -> config, source, source/*, collect, mapping, snapshot, exporter,
-             telemetry, triggers, version
+runtime   -> config, source, source/*, collect, lookup, mapping, snapshot,
+             exporter, telemetry, triggers, version
 triggers  -> (stdlib and pgx only; receives resolved settings)
 cmd       -> config, runtime, source, triggers, version, schemas
 telemetry -> version

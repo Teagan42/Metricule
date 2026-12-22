@@ -17,7 +17,8 @@ import (
 // credential in plaintext configuration and silently override the configured scheme.
 const authorizationHeader = "Authorization"
 
-// querySpec is a compiled GET request plus its compiled selectors.
+// querySpec is a compiled GET request plus its compiled selectors. extract is nil
+// for the request inside a lookupSpec.
 type querySpec struct {
 	sourceID   string
 	metricName string
@@ -37,6 +38,10 @@ func (q *querySpec) Describe() string {
 	fmt.Fprintf(&b, "GET %s://%s%s", q.url.Scheme, q.url.Host, q.url.Path)
 	if keys := sortedKeys(q.url.Query()); len(keys) > 0 {
 		fmt.Fprintf(&b, " params=[%s]", strings.Join(keys, ","))
+	}
+	// A lookup's request carries no extractor; its spec describes its own fields.
+	if q.extract == nil {
+		return b.String()
 	}
 	if q.extract.rows != nil {
 		fmt.Fprintf(&b, " rows=%s", q.extract.rows)

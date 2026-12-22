@@ -322,10 +322,58 @@
             "headers": { "type": "object", "additionalProperties": { "type": "string" } }
           }
         },
+        "lookups": {
+          "type": "array",
+          "description": "Per-row enrichment from an http source. SQL-source metrics only.",
+          "items": { "$ref": "#/$defs/lookup" }
+        },
         "mapping": { "$ref": "#/$defs/mapping" },
         "collect": { "$ref": "#/$defs/collect" },
         "limits": { "$ref": "#/$defs/limits" },
         "failure": { "$ref": "#/$defs/failure" }
+      }
+    },
+
+    "lookup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "request", "params_from", "fields"],
+      "properties": {
+        "source": { "$ref": "#/$defs/identifier" },
+        "request": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "method": { "const": "GET" },
+            "path": { "$ref": "#/$defs/httpPath" },
+            "params": { "type": "object", "additionalProperties": { "type": "string" } },
+            "headers": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        },
+        "params_from": {
+          "type": "object",
+          "description": "Request parameter name to the result column supplying its value.",
+          "minProperties": 1,
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "fields": {
+          "type": "object",
+          "description": "Output column name to an RFC 9535 JSONPath evaluated against the response.",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/identifier" },
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "cache_ttl": { "$ref": "#/$defs/duration" },
+        "max_cache_entries": { "type": "integer", "minimum": 1 },
+        "timeout": {
+          "$ref": "#/$defs/duration",
+          "description": "Budget for all of one collection's lookups. Must be shorter than collect.timeout."
+        },
+        "optional": {
+          "type": "boolean",
+          "description": "Disable the lookup with a warning, instead of failing startup, when its source cannot be built."
+        }
       }
     },
 

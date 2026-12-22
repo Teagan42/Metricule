@@ -26,8 +26,9 @@ func init() {
 	})
 
 	DeclareCapabilities(TypeHTTP, Capabilities{
-		Query: true,
-		Poll:  true,
+		Query:   true,
+		Poll:    true,
+		Lookups: true, // parameterized row enrichment (ADR 0014)
 	})
 
 	DeclareCapabilities(TypeMySQL, Capabilities{

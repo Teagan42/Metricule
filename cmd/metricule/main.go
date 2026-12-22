@@ -188,7 +188,7 @@ func runValidate(stdout, stderr io.Writer, args []string) error {
 // Connects to each source to check reachability (§15.1). Offline validation has
 // already passed at this point.
 func validateOnline(stderr io.Writer, cfg *config.Config) error {
-	sources, err := runtime.BuildSources(cfg)
+	sources, err := runtime.BuildSources(cfg, logger(stderr))
 	if err != nil {
 		return err
 	}

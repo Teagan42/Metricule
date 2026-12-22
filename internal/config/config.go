@@ -144,6 +144,9 @@ type Metric struct {
 	// Request is used by HTTP sources. Mutually exclusive with Query.
 	Request *Request `yaml:"request,omitempty"`
 
+	// Lookups enrich each result row before mapping. SQL sources only.
+	Lookups []Lookup `yaml:"lookups,omitempty"`
+
 	Mapping Mapping `yaml:"mapping"`
 	Collect Collect `yaml:"collect"`
 
@@ -163,6 +166,25 @@ type Request struct {
 	Path    string            `yaml:"path"`
 	Params  map[string]string `yaml:"params,omitempty"`
 	Headers map[string]string `yaml:"headers,omitempty"`
+}
+
+// Lookup fetches extra fields for each result row from an http source, keyed by
+// values from that row (ADR 0014).
+type Lookup struct {
+	Source  string  `yaml:"source"`
+	Request Request `yaml:"request"`
+	// ParamsFrom maps a request parameter to the result column supplying its value.
+	ParamsFrom map[string]string `yaml:"params_from"`
+	// Fields maps an output column to a selector evaluated against the response.
+	Fields map[string]string `yaml:"fields"`
+
+	CacheTTL        Duration `yaml:"cache_ttl,omitempty"`
+	MaxCacheEntries int      `yaml:"max_cache_entries,omitempty"`
+	// Timeout bounds all of one collection's lookups together.
+	Timeout Duration `yaml:"timeout,omitempty"`
+	// Optional disables the lookup, with a warning, when its source cannot be built,
+	// such as when its credential is unset. Fields are then empty.
+	Optional bool `yaml:"optional,omitempty"`
 }
 
 // NullPolicy selects handling for null numeric values (§12.4).

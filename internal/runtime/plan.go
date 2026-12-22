@@ -3,10 +3,12 @@ package runtime
 import (
 	"fmt"
 	"log/slog"
+	"sort"
 	"time"
 
 	"github.com/teagan42/metricule/internal/collect"
 	"github.com/teagan42/metricule/internal/config"
+	"github.com/teagan42/metricule/internal/lookup"
 	"github.com/teagan42/metricule/internal/mapping"
 	"github.com/teagan42/metricule/internal/source"
 )
@@ -24,7 +26,9 @@ type compiled struct {
 // source the selectors are part of the compiled query, so two metrics reading the
 // same path are not necessarily the same query. Sharing can be added later without
 // changing this interface.
-func compilePlans(cfg *config.Config, sources map[string]source.Source, log *slog.Logger) ([]compiled, error) {
+//
+// rec receives lookup telemetry and may be nil.
+func compilePlans(cfg *config.Config, sources map[string]source.Source, log *slog.Logger, rec lookup.Recorder) ([]compiled, error) {
 	out := make([]compiled, 0, len(cfg.Metrics))
 
 	for i := range cfg.Metrics {
@@ -74,7 +78,12 @@ func compilePlans(cfg *config.Config, sources map[string]source.Source, log *slo
 			plan.Watch = &source.WatchSpec{Channel: m.Collect.Channel}
 		}
 
-		if err := resolveMode(log, m, src); err != nil {
+		if err = resolveMode(log, m, src); err != nil {
+			return nil, fmt.Errorf("metric %q: %w", m.Name, err)
+		}
+
+		enrichers, err := compileLookups(m, sources, log, rec)
+		if err != nil {
 			return nil, fmt.Errorf("metric %q: %w", m.Name, err)
 		}
 
@@ -86,6 +95,7 @@ func compilePlans(cfg *config.Config, sources map[string]source.Source, log *slo
 				src:      src,
 				spec:     spec,
 				group:    group,
+				lookups:  enrichers,
 				maxRows:  m.Limits.MaxRowsPerQuery,
 				now:      time.Now,
 			},
@@ -138,6 +148,71 @@ func resolveMode(log *slog.Logger, m *config.Metric, src source.Source) error {
 	}
 	return nil
 }
+
+// Compiles a metric's lookups. An optional lookup whose source was not built
+// compiles to a disabled enricher, so its fields still exist, empty, on every row.
+func compileLookups(m *config.Metric, sources map[string]source.Source, log *slog.Logger, rec lookup.Recorder) ([]*lookup.Enricher, error) {
+	out := make([]*lookup.Enricher, 0, len(m.Lookups))
+	for i := range m.Lookups {
+		l := &m.Lookups[i]
+		spec := lookup.Spec{
+			Collection: m.Name,
+			SourceID:   l.Source,
+			ParamsFrom: l.ParamsFrom,
+			TTL:        l.CacheTTL.Duration(),
+			MaxEntries: l.MaxCacheEntries,
+			Timeout:    l.Timeout.Duration(),
+			Recorder:   rec,
+			Logger:     log,
+			Now:        time.Now,
+		}
+		for name := range l.Fields {
+			spec.Fields = append(spec.Fields, name)
+		}
+		sort.Strings(spec.Fields)
+
+		src, ok := sources[l.Source]
+		switch {
+		case !ok && l.Optional:
+			spec.Query = disabledQuery{}
+			out = append(out, lookup.New(spec))
+			continue
+		case !ok:
+			return nil, fmt.Errorf("lookups[%d]: no source named %q", i, l.Source)
+		}
+		ls, ok := src.(source.LookupSource)
+		if !ok || !src.Capabilities().Lookups {
+			return nil, fmt.Errorf("lookups[%d]: source %q does not support lookups", i, l.Source)
+		}
+
+		dynamic := make([]string, 0, len(l.ParamsFrom))
+		for name := range l.ParamsFrom {
+			dynamic = append(dynamic, name)
+		}
+		sort.Strings(dynamic)
+		q, err := ls.CompileLookup(source.LookupDefinition{
+			MetricName: m.Name,
+			Method:     l.Request.Method,
+			Path:       l.Request.Path,
+			Params:     l.Request.Params,
+			Headers:    l.Request.Headers,
+			Dynamic:    dynamic,
+			Fields:     l.Fields,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("lookups[%d]: %w", i, err)
+		}
+		spec.Source, spec.Query = ls, q
+		out = append(out, lookup.New(spec))
+	}
+	return out, nil
+}
+
+// disabledQuery describes a disabled optional lookup in logs.
+type disabledQuery struct{}
+
+// Describe reports why the lookup makes no requests.
+func (disabledQuery) Describe() string { return "disabled: source unavailable" }
 
 // Builds the source-agnostic query definition for a metric.
 func queryDefinition(m *config.Metric) source.QueryDefinition {

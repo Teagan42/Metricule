@@ -35,8 +35,8 @@ type Report struct {
 //
 // Backs `metricule test`: §15.2 requires it to execute the collection, show timing
 // and sanitized source information, render the exposition, and report mapping
-// errors. It builds only the source the metric needs, so testing one metric does not
-// require every source to be reachable.
+// errors. It builds only the sources the metric and its lookups need, so testing one
+// metric does not require every source to be reachable.
 func CollectOnce(ctx context.Context, cfg *config.Config, metric string, log *slog.Logger) (*Report, error) {
 	if log == nil {
 		log = slog.Default()
@@ -47,36 +47,40 @@ func CollectOnce(ctx context.Context, cfg *config.Config, metric string, log *sl
 		return nil, fmt.Errorf("unknown metric %q (configured: %s)", metric, strings.Join(metricNames(cfg), ", "))
 	}
 
-	sc, ok := cfg.Sources[m.Source]
-	if !ok {
-		return nil, fmt.Errorf("metric %q references unknown source %q", m.Name, m.Source)
+	sub := &config.Config{
+		Sources: map[string]config.SourceConfig{},
+		Metrics: []config.Metric{*m},
+		Server:  cfg.Server,
 	}
-	src, err := BuildSource(m.Source, sc)
+	for _, name := range append([]string{m.Source}, lookupSources(m)...) {
+		sc, ok := cfg.Sources[name]
+		if !ok {
+			return nil, fmt.Errorf("metric %q references unknown source %q", m.Name, name)
+		}
+		sub.Sources[name] = sc
+	}
+
+	sources, err := BuildSources(sub, log)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if cerr := src.Close(); cerr != nil {
-			log.Warn("closing source failed", "source", m.Source, "error", cerr)
-		}
-	}()
+	defer closeSources(log, sources)
 
-	openCtx, cancel := context.WithTimeout(ctx, openTimeout)
-	err = src.Open(openCtx)
-	cancel()
-	if err != nil {
-		return nil, fmt.Errorf("open source %q: %w", m.Source, err)
+	for _, name := range sortedSourceNames(sources) {
+		openCtx, cancel := context.WithTimeout(ctx, openTimeout)
+		err = sources[name].Open(openCtx)
+		cancel()
+		if err != nil {
+			return nil, fmt.Errorf("open source %q: %w", name, err)
+		}
 	}
 
-	plans, err := compilePlans(&config.Config{
-		Sources: map[string]config.SourceConfig{m.Source: sc},
-		Metrics: []config.Metric{*m},
-		Server:  cfg.Server,
-	}, map[string]source.Source{m.Source: src}, log)
+	plans, err := compilePlans(sub, sources, log, nil)
 	if err != nil {
 		return nil, err
 	}
 	p := plans[0]
+	src := sources[m.Source]
 
 	runCtx, cancelRun := context.WithTimeout(ctx, m.Collect.Timeout.Duration())
 	defer cancelRun()
@@ -139,6 +143,14 @@ func target(src source.Source) string {
 		}
 	}
 	return src.Type()
+}
+
+func lookupSources(m *config.Metric) []string {
+	out := make([]string, 0, len(m.Lookups))
+	for _, l := range m.Lookups {
+		out = append(out, l.Source)
+	}
+	return out
 }
 
 func findMetric(cfg *config.Config, name string) *config.Metric {

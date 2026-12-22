@@ -64,6 +64,41 @@ type WatchableSource interface {
 	Watch(ctx context.Context, spec WatchSpec, events chan<- ChangeEvent) error
 }
 
+// LookupSource executes parameterized requests that enrich another plan's rows.
+//
+// Optional, advertised by Capabilities.Lookups. A lookup is keyed by values taken
+// from a result row, so unlike Query its request varies per call; the compiled spec
+// fixes everything else, including which parameters a call may supply.
+type LookupSource interface {
+	Source
+
+	// CompileLookup validates a lookup definition at configuration compilation.
+	CompileLookup(def LookupDefinition) (QuerySpec, error)
+
+	// Lookup executes one request with the given dynamic parameters. The returned
+	// row is keyed by field name; an absent key means the field matched nothing and
+	// a nil value means it matched null.
+	Lookup(ctx context.Context, spec QuerySpec, params map[string]string) (Row, error)
+}
+
+// LookupDefinition is the source-agnostic lookup configuration handed to an adapter.
+type LookupDefinition struct {
+	// MetricName scopes compilation errors to the metric the lookup enriches.
+	MetricName string
+
+	Method  string
+	Path    string
+	Params  map[string]string
+	Headers map[string]string
+
+	// Dynamic names the request parameters each call supplies. None may also be a
+	// static parameter.
+	Dynamic []string
+
+	// Fields maps an output field name to a selector evaluated against the response.
+	Fields map[string]string
+}
+
 // Capabilities describes adapter support. Unsupported requested capabilities must
 // produce actionable validation errors during compilation.
 type Capabilities struct {
@@ -73,6 +108,8 @@ type Capabilities struct {
 	ChangeTokens      bool
 	CDC               bool
 	TriggerManagement bool
+	// Lookups reports that the adapter implements LookupSource.
+	Lookups bool
 }
 
 // ChangeKind classifies a change signal.
