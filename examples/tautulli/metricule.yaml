@@ -36,6 +36,24 @@ sources:
     busy_timeout: 3s
     change_check_interval: 2s
 
+  # Optional. Tautulli's own API, used only to geolocate each stream's IP address
+  # through get_geoip_lookup. Set TAUTULLI_API_KEY to enable it; without the key
+  # the lookup is disabled at startup and the geo labels are empty.
+  tautulli_api:
+    type: http
+    # Tautulli listens here inside its own container. Add its HTTP root, if set.
+    base_url: http://localhost:8181
+    timeout: 2s
+    authentication:
+      type: api_key
+      header: X-Api-Key
+      token:
+        env: TAUTULLI_API_KEY
+    allowed_paths:
+      - /api/v2
+    max_response_bytes: 65536
+    retries: 0
+
 metrics:
   # --- type=current_stream_stats -------------------------------------------
   #
@@ -264,6 +282,23 @@ metrics:
           COALESCE(secure, '') AS secure
         FROM sessions
         WHERE COALESCE(state, '') <> 'stopped'
+    # Varken's geo labels. Each distinct address is looked up once and cached;
+    # private addresses and failed lookups leave the labels empty.
+    lookups:
+      - source: tautulli_api
+        optional: true
+        request:
+          path: /api/v2
+          params:
+            cmd: get_geoip_lookup
+        params_from:
+          ip_address: ip_address
+        fields:
+          latitude: "$.response.data.latitude"
+          longitude: "$.response.data.longitude"
+          location: "$.response.data.city"
+        cache_ttl: 6h
+        timeout: 3s
     mapping:
       value: value
       labels:
@@ -288,6 +323,9 @@ metrics:
         device_type: device_type
         relayed: relayed
         secure: secure
+        latitude: latitude
+        longitude: longitude
+        location: location
       static_labels:
         server: "1"
         type: Session

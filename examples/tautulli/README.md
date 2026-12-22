@@ -2,8 +2,8 @@
 
 Reproduces the Tautulli metrics that [ajanis/varken](https://github.com/ajanis/varken)
 exposes on its Prometheus endpoint, by reading Tautulli's own SQLite database instead of
-its API. Metricule runs inside Tautulli's container, with no API key, no InfluxDB, and no
-Python service.
+its API. Metricule runs inside Tautulli's container, with no InfluxDB and no Python
+service. An API key is needed only for the optional [geo labels](#geo-labels).
 
 Metric names and label names are Varken's, so existing Grafana dashboards keep working.
 The one exception is `varken_tautulli_stream_count`, which is renamed at export and
@@ -16,8 +16,12 @@ inside. Use it in place of the upstream image, with the same volume and environm
 
 ```sh
 docker build -f examples/tautulli/Dockerfile -t tautulli-metricule examples
-docker run -d -v /srv/tautulli:/config -p 8181:8181 -p 9713:9713 tautulli-metricule
+docker run -d -v /srv/tautulli:/config -p 8181:8181 -p 9713:9713 \
+  -e TAUTULLI_API_KEY=<key> tautulli-metricule
 ```
+
+`TAUTULLI_API_KEY` is optional. Leave it out and every metric still works, without geo
+labels.
 
 Metricule reads `tautulli.db` through Tautulli's own mount, so a volume only one node may
 attach, such as an RBD image, is never mapped twice. It starts once the database exists,
@@ -50,6 +54,7 @@ metricule test --config examples/tautulli/metricule.yaml --metric varken_tautull
 |---|---|---|
 | `get_activity` | Live Plex session list | `sessions`: Tautulli's mirror of live streams, one row per stream, deleted when the stream stops |
 | `get_libraries` | Live Plex library counts | `library_sections`: the counts Tautulli's library refresh stored |
+| `get_geoip_lookup` | plex.tv GeoIP | Not stored. Called per stream address through Tautulli's API, when a key is set |
 
 The stream metrics use `collect.mode: auto`. SQLite's `data_version` changes on every
 Tautulli commit, so they refresh within seconds of a play, pause, or stop, which is
@@ -86,19 +91,46 @@ These labels are present: `audio_codec`, `device_type`, `friendly_name`, `ip_add
 `media_type`, `platform`, `player_state`, `product`, `progress_percent`, `quality`,
 `quality_profile`, `relayed`, `secure`, `server`, `session_id`, `stream_audio_codec`,
 `title`, `transcode_decision`, `transcode_hw_decoding`, `transcode_hw_encoding`, `type`,
-`username`, and `video_decision`.
+`username`, and `video_decision`. With an API key, `latitude`, `longitude`, and
+`location` are added too; see [Geo labels](#geo-labels).
 
-These labels are absent, because Tautulli does not store them:
+These labels are absent, because Tautulli does not store or return them:
 
 | Label | Why |
 |---|---|
-| `latitude`, `longitude`, `location`, `full_location`, `region_code` | Varken resolved each public IP through Tautulli's `get_geoip_lookup`, which asks plex.tv. Neither the public IP nor the result is in the database. |
+| `full_location`, `region_code` | `get_geoip_lookup` returns a region name, not the ISO code Varken used, and a field cannot concatenate two values |
 | `product_version` | Not a column in `sessions` |
 | `audio_profile` | Not a column in `sessions` |
 
-Geomap panels that rely on `latitude` and `longitude` therefore have no data. The
-remaining labels are enough for stream tables, per-user, per-platform, and transcode
-panels.
+### Geo labels
+
+`latitude`, `longitude`, and `location` (the city) come from Tautulli's
+`get_geoip_lookup`, which asks plex.tv. The database holds each stream's address but
+not its location, so the `varken_tautulli_hash` metric declares a
+[lookup](../../docs/configuration.md#lookups-sql-sources). The metric reads `sessions`
+as before, then calls the API once per distinct `ip_address` and caches the answer for
+six hours.
+
+To enable it:
+
+1. In Tautulli, open **Settings > Web Interface**, enable the API, and copy the key.
+2. Set `TAUTULLI_API_KEY` in the container's environment.
+
+Lookups need a Metricule release newer than 0.10.1, which rejects the `lookups` key.
+Until one is published, build the image against a local Metricule image with
+`--build-context metricule=docker-image://<image>`, as CI does.
+
+Without the key, Metricule logs `optional lookup source unavailable` once at startup and
+the geo labels are empty. The config calls the API at `http://localhost:8181`, which
+is Tautulli inside its own container. If you set an HTTP root in Tautulli, or run
+Metricule elsewhere, change `sources.tautulli_api.base_url`.
+
+Streams from private addresses, such as LAN clients, have no location, so their geo
+labels are empty. Prometheus drops empty labels, so a geomap panel shows only remote
+streams. A failed or slow lookup never holds back the metric: the stream is exported
+without geo labels and the lookup is retried on the next collection.
+`metricule_lookups_total{collection="varken_tautulli_hash"}` shows how lookups are
+resolving.
 
 ## Names
 
@@ -127,6 +159,11 @@ asked Plex. Counts agree once Tautulli has processed an event, normally within s
 **Library counts move on Tautulli's schedule.** `library_sections` holds what Tautulli's
 last library refresh fetched from Plex (every 12 hours by default). Varken fetched live
 counts hourly. Refresh libraries in Tautulli, or shorten its interval, for fresher numbers.
+
+**Geo labels arrive after the stream.** The first collection after a new address
+appears can run before its lookup completes, for example while plex.tv is slow. That
+series has no geo labels until the next collection resolves them, so the series is
+replaced once.
 
 **Ended sessions disappear.** Varken's exporter held an ended session's series at `0`
 until restart. Metricule removes the series, so `sum(varken_tautulli_hash)` and

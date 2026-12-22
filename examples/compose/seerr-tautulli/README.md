@@ -68,6 +68,7 @@ opened read-only (`mode=ro`, `query_only`), so Metricule cannot write the databa
 |---|---|---|
 | `METRICULE_CONFIG` | `/etc/metricule/metricule.yaml` | Configuration file; mount over it to customize |
 | `METRICULE_DATABASE` | `/config/tautulli.db`, `/app/config/db/db.sqlite3` | File to wait for and whose owner Metricule runs as |
+| `TAUTULLI_API_KEY` | unset | Tautulli only. Enables the [geo labels](../../tautulli/README.md#geo-labels); optional |
 
 [`examples/wrapper`](../../wrapper/README.md) lists every variable the wrapper reads, and
 shows how to wrap other images, including stock ones that download Metricule at startup.
