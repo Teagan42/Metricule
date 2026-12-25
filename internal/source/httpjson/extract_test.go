@@ -212,6 +212,38 @@ func TestNumericConversion(t *testing.T) {
 	}
 }
 
+// A numeric literal value gives every selected row that sample, so a row's presence
+// is the measurement. Labels still resolve per row.
+func TestConstantValue(t *testing.T) {
+	t.Parallel()
+
+	srv := jsonServer(t, `{"records":[{"title":"a"},{"title":"b"}]}`)
+	s := newSource(t, source.HTTPSettings{BaseURL: srv.URL})
+	spec := compile(t, s, source.QueryDefinition{
+		Rows:   "$.records[*]",
+		Value:  "1",
+		Labels: map[string]string{"title": "$.title"},
+	})
+
+	rs := query(t, s, spec, 10)
+	want := source.ResultSet{
+		Columns: []source.Column{
+			{Name: "1", Type: "number"},
+			{Name: "$.title", Type: "string"},
+		},
+		Rows: []source.Row{
+			{"1": float64(1), "$.title": "a"},
+			{"1": float64(1), "$.title": "b"},
+		},
+	}
+	if !reflect.DeepEqual(rs, want) {
+		t.Fatalf("ResultSet = %+v, want %+v", rs, want)
+	}
+	if got := spec.Describe(); !strings.Contains(got, "value=1") {
+		t.Errorf("Describe() = %q, want it to name the constant", got)
+	}
+}
+
 // An ambiguous scalar selector is an error: picking a match would make the sample
 // depend on JSON member ordering.
 func TestAmbiguousValueRejected(t *testing.T) {

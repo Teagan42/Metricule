@@ -15,8 +15,10 @@ import (
 // extractor holds one metric's compiled selectors. Semantics are in the package
 // doc comment.
 type extractor struct {
-	rows  *selector.Selector
-	value *selector.Selector
+	rows *selector.Selector
+	// value is nil when mapping.value is a numeric literal, held in constant.
+	value    *selector.Selector
+	constant float64
 	// labels maps label name to its selector. Several labels may share a selector,
 	// which yields one shared column.
 	labels map[string]*selector.Selector
@@ -34,7 +36,9 @@ func compileExtractor(def source.QueryDefinition) (*extractor, error) {
 		return nil, errors.New("mapping.value: required field is missing")
 	}
 	var err error
-	if ex.value, err = selector.Parse(def.Value); err != nil {
+	if c, ok := source.ConstantValue(def.Value); ok {
+		ex.constant = c
+	} else if ex.value, err = selector.Parse(def.Value); err != nil {
 		return nil, fmt.Errorf("mapping.value: %w", err)
 	}
 	if def.Rows != "" {
@@ -112,7 +116,10 @@ func (e *extractor) resultSet(doc any, maxRows int) (source.ResultSet, error) {
 
 // Evaluates every selector against one row node.
 func (e *extractor) fill(row source.Row, types map[string]string, node any) error {
-	if err := e.set(row, types, e.value.String(), e.value, node, "mapping.value"); err != nil {
+	if e.value == nil {
+		row[e.columns[0]] = e.constant
+		recordType(types, e.columns[0], "number")
+	} else if err := e.set(row, types, e.value.String(), e.value, node, "mapping.value"); err != nil {
 		return err
 	}
 	for _, name := range e.labelNames() {

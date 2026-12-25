@@ -541,6 +541,14 @@ func validateMapping(v *collector, path string, m *Metric, c *Config) {
 
 	if m.Mapping.Value == "" {
 		v.errorf(mp+".value", "required field is missing")
+	} else if constant, ok := source.ConstantValue(m.Mapping.Value); isJSON && ok {
+		// A constant marks that a row exists; counters and states would misreport it.
+		if m.Type != MetricGauge {
+			v.errorf(mp+".value", "a constant value applies only to gauge metrics")
+		}
+		if constant == 0 {
+			v.errorf(mp+".value", "must not be zero: every sample would be a fabricated zero")
+		}
 	} else if isJSON {
 		if err := selector.Valid(m.Mapping.Value); err != nil {
 			v.errorf(mp+".value", "%s", err)

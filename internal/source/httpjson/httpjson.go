@@ -14,7 +14,8 @@
 //
 //	rows   Optional. Selects the repeating elements of a multi-series result, such
 //	       as "$.workers[*]". Empty means the document yields one row.
-//	value  Required. Selects the numeric sample, such as "$.sessions.active".
+//	value  Required. Selects the numeric sample, such as "$.sessions.active",
+//	       or is a numeric literal such as "1" that every row takes as its sample.
 //	labels Optional. Selects one label value each, such as {worker: "$.name"}.
 //
 // value and labels evaluate against each row node, not against the document, so

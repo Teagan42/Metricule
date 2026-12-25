@@ -7,6 +7,8 @@ package source
 
 import (
 	"context"
+	"math"
+	"strconv"
 	"time"
 )
 
@@ -180,7 +182,8 @@ type QueryDefinition struct {
 	// expression. Renaming to canonical columns would force the mapper to know
 	// which source it came from.
 	//
-	// Empty Rows means the document yields a single row.
+	// Empty Rows means the document yields a single row. Value may instead be a
+	// numeric literal, which ConstantValue recognizes.
 	Rows   string
 	Value  string
 	Labels map[string]string
@@ -190,6 +193,20 @@ type QueryDefinition struct {
 	// nothing in a row is a present nil: that row has nothing to look up.
 	// Adapters whose columns are already named ignore Keys.
 	Keys []string
+}
+
+// ConstantValue reports whether a document adapter's Value is a finite numeric
+// literal rather than a selector, and returns it. Selectors begin with "$", so the
+// two forms cannot be confused.
+func ConstantValue(value string) (float64, bool) {
+	if value == "" || value[0] == '$' {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0, false
+	}
+	return f, true
 }
 
 // QuerySpec is a compiled, adapter-specific query. Opaque outside its adapter.
