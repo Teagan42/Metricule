@@ -28,28 +28,30 @@ var sonarrFixtures = map[string]string{
 		"records": [
 			{
 				"id": 1, "title": "Severance.S04E07.1080p.HDTV", "size": 2147483648, "sizeleft": 1073741824,
-				"seasonNumber": 4, "protocol": "torrent", "status": "downloading",
+				"seriesId": 11, "seasonNumber": 4, "protocol": "torrent", "status": "downloading",
 				"trackedDownloadStatus": "ok", "trackedDownloadState": "downloading",
 				"quality": {"quality": {"id": 9, "name": "HDTV-1080p"}},
-				"series": {"id": 11, "title": "Severance"}
+				"series": {"id": 11, "title": "Severance"},
+				"episode": {"id": 47, "title": "Chikhai Bardo", "seasonNumber": 4, "episodeNumber": 7}
 			},
 			{
 				"id": 2, "title": "The.Expanse.S02.COMPLETE.720p.WEBDL", "size": 5368709120, "sizeleft": 0,
-				"seasonNumber": 2, "protocol": "usenet", "status": "completed",
+				"seriesId": 13, "seasonNumber": 2, "protocol": "usenet", "status": "completed",
 				"trackedDownloadStatus": "warning", "trackedDownloadState": "importPending",
 				"quality": {"quality": {"id": 3, "name": "WEBDL-720p"}},
-				"series": {"id": 13, "title": "The Expanse"}
+				"series": {"id": 13, "title": "The Expanse"},
+				"episode": {"id": 21, "title": "Doors & Corners", "seasonNumber": 2, "episodeNumber": 1}
 			}
 		]
 	}`,
 	"/api/v3/calendar": `[
 		{
-			"id": 31, "title": "Pilot", "seasonNumber": 1, "episodeNumber": 1,
+			"id": 31, "seriesId": 12, "title": "Pilot", "seasonNumber": 1, "episodeNumber": 1,
 			"hasFile": true, "monitored": true, "airDateUtc": "2026-11-06T01:00:00Z",
 			"series": {"id": 12, "title": "Andor"}
 		},
 		{
-			"id": 32, "title": "Finale", "seasonNumber": 2, "episodeNumber": 12,
+			"id": 32, "seriesId": 13, "title": "Finale", "seasonNumber": 2, "episodeNumber": 12,
 			"hasFile": false, "monitored": true, "airDateUtc": "2026-11-06T02:00:00Z",
 			"series": {"id": 13, "title": "The Expanse"}
 		}
@@ -80,14 +82,14 @@ var radarrFixtures = map[string]string{
 				"protocol": "torrent", "status": "downloading",
 				"trackedDownloadStatus": "ok", "trackedDownloadState": "downloading",
 				"quality": {"quality": {"id": 7, "name": "Bluray-1080p"}},
-				"movie": {"id": 41, "title": "Dune: Part Two", "titleSlug": "dune-part-two-693134", "tmdbId": 693134}
+				"movie": {"id": 41, "title": "Dune: Part Two", "year": 2024, "titleSlug": "dune-part-two-693134", "tmdbId": 693134}
 			},
 			{
 				"id": 2, "title": "Sinners.2025.720p.WEBDL", "size": 1073741824, "sizeleft": 0,
 				"protocol": "usenet", "status": "completed",
 				"trackedDownloadStatus": "ok", "trackedDownloadState": "importPending",
 				"quality": {"quality": {"id": 3, "name": "WEBDL-720p"}},
-				"movie": {"id": 42, "title": "Sinners", "titleSlug": "sinners-123456", "tmdbId": 123456}
+				"movie": {"id": 42, "title": "Sinners", "year": 2025, "titleSlug": "sinners-123456", "tmdbId": 123456}
 			}
 		]
 	}`,
@@ -170,6 +172,14 @@ func TestArrExamplesCollect(t *testing.T) {
 					`check="DownloadClientCheck",state="error"} 1`,
 				},
 				"sonarr_disk_free_bytes":  {`path="/tv"`, `1.099511627776e+12`},
+				"varken_sonarr_hash_queue": {
+					`varken_sonarr_hash_queue{epname="Chikhai Bardo",name="Severance",protocol="torrent",quality="HDTV-1080p",server="1",sonarrId="11",type="Queue",varken_episode="7",varken_season="4"} 1`,
+					`epname="Doors & Corners",name="The Expanse",protocol="usenet"`,
+				},
+				"varken_sonarr_hash_future": {
+					`varken_sonarr_hash_future{airsUTC="2026-11-06T01:00:00Z",downloaded="true",epname="Pilot",name="Andor",server="1",sonarrId="12",type="Future",varken_episode="1",varken_season="1"} 1`,
+					`downloaded="false",epname="Finale"`,
+				},
 				"sonarr_disk_total_bytes": {`path="/tv"`, `4.398046511104e+12`},
 			},
 		},
@@ -196,7 +206,11 @@ func TestArrExamplesCollect(t *testing.T) {
 				"radarr_calendar_movie_has_file": {
 					`movie="Mickey 17",year="2025"`, `movie="Sinners",year="2025"`,
 				},
-				"radarr_health_issue":     {`check="RootFolderCheck",state="error"} 1`},
+				"radarr_health_issue": {`check="RootFolderCheck",state="error"} 1`},
+				"varken_radarr_hash": {
+					`varken_radarr_hash{name="Dune: Part Two",protocol="torrent",quality="Bluray-1080p",server="1",titleSlug="dune-part-two-693134",tmdbId="1",type="Queue",varken_year="2024"} 1`,
+					`name="Sinners",protocol="usenet"`,
+				},
 				"radarr_disk_free_bytes":  {`path="/movies"`, `5.49755813888e+11`},
 				"radarr_disk_total_bytes": {`path="/movies"`, `2.199023255552e+12`},
 			},

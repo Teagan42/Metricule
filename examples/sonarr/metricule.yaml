@@ -222,6 +222,81 @@ metrics:
     limits:
       max_series_per_metric: 300
 
+  # --- Varken's per-item hash -----------------------------------------------
+  #
+  # ajanis/varken exported one varken_sonarr_hash series, value 1, per queued
+  # episode (type="Queue") and per calendar episode (type="Future"). Its value
+  # was the non-numeric hash field, which its Prometheus client coerced to 1.
+  #
+  # The two come from different endpoints, and one Metricule metric makes one
+  # request, so they are two metrics here. A Prometheus relabel rule in the
+  # README merges them back into varken_sonarr_hash. JSONPath cannot build
+  # "S01E02", uppercase the protocol, derive protocol_id, or turn hasFile into
+  # 1/0, so varken_season and varken_episode carry the numbers and the same
+  # rules finish the labels.
+  #
+  # The calendar window is today only; see "No relative date windows".
+
+  - name: varken_sonarr_hash_queue
+    help: One series per queued Sonarr episode, labelled as Varken labelled it
+    type: gauge
+    source: sonarr
+    request:
+      path: /api/v3/queue
+      params:
+        pageSize: "200"
+        includeSeries: "true"
+        includeEpisode: "true"
+        includeUnknownSeriesItems: "false"
+    mapping:
+      rows: "$.records[*]"
+      value: 1
+      labels:
+        sonarrId: "$.seriesId"
+        name: "$.series.title"
+        epname: "$.episode.title"
+        varken_season: "$.episode.seasonNumber"
+        varken_episode: "$.episode.episodeNumber"
+        quality: "$.quality.quality.name"
+        protocol: "$.protocol"
+      static_labels:
+        server: "1"
+        type: Queue
+    collect:
+      mode: poll
+      interval: 60s
+    limits:
+      max_series_per_metric: 200
+
+  - name: varken_sonarr_hash_future
+    help: One series per Sonarr calendar episode, labelled as Varken labelled it
+    type: gauge
+    source: sonarr
+    request:
+      path: /api/v3/calendar
+      params:
+        includeSeries: "true"
+        unmonitored: "false"
+    mapping:
+      rows: "$[*]"
+      value: 1
+      labels:
+        sonarrId: "$.seriesId"
+        name: "$.series.title"
+        epname: "$.title"
+        varken_season: "$.seasonNumber"
+        varken_episode: "$.episodeNumber"
+        airsUTC: "$.airDateUtc"
+        downloaded: "$.hasFile"
+      static_labels:
+        server: "1"
+        type: Future
+    collect:
+      mode: poll
+      interval: 10m
+    limits:
+      max_series_per_metric: 300
+
   # --- Health and disk ------------------------------------------------------
 
   - name: sonarr_health_issue
