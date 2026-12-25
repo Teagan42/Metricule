@@ -20,7 +20,34 @@ scrape_configs:
   - job_name: radarr
     static_configs:
       - targets: ["metricule-radarr:9710"]
+    # Finishes varken_radarr_hash's labels; see "Varken's hash" below.
+    metric_relabel_configs:
+      - source_labels: [__name__, name, varken_year]
+        regex: 'varken_radarr_hash;(.*);(.*)'
+        target_label: name
+        replacement: '${1} (${2})'
+      - source_labels: [__name__]
+        regex: varken_radarr_hash
+        target_label: protocol_id
+        replacement: '0'
+      - source_labels: [__name__, protocol]
+        regex: 'varken_radarr_hash;usenet'
+        target_label: protocol_id
+        replacement: '1'
+      - source_labels: [__name__, protocol]
+        regex: 'varken_radarr_hash;usenet'
+        target_label: protocol
+        replacement: USENET
+      - source_labels: [__name__, protocol]
+        regex: 'varken_radarr_hash;torrent'
+        target_label: protocol
+        replacement: TORRENT
+      - regex: varken_year
+        action: labeldrop
 ```
+
+Without the rules, `varken_radarr_hash` still works, with the raw labels listed
+below.
 
 Check one metric without starting the server:
 
@@ -57,10 +84,11 @@ recorded is covered:
 | Varken field | Metricule metric | Notes |
 |---|---|---|
 | `type=Queue` `count` | `radarr_queue_items` | From `/queue/status`, so no pagination |
-| per-item `hash` + `tmdbId`/`name`/`quality`/`protocol`/`titleSlug` tags | `radarr_queue_item_size_bytes`, `radarr_queue_item_remaining_bytes` | Labels carry the identity; the value is real bytes instead of a hash |
+| per-item `hash` + `tmdbId`/`name`/`quality`/`protocol`/`titleSlug` tags | `varken_radarr_hash` | Varken's name, labels, and value 1; see below |
 | `type=Missing` `count`, `movie_count` | `radarr_wanted_missing_movies` | See below |
 
-Beyond Varken, this config also exposes `radarr_queue_items_unknown`,
+Beyond Varken, this config also exposes `radarr_queue_item_size_bytes`,
+`radarr_queue_item_remaining_bytes`, `radarr_queue_items_unknown`,
 `radarr_queue_errored`, `radarr_queue_warned`, `radarr_wanted_cutoff_unmet_movies`,
 `radarr_calendar_movie_has_file`, `radarr_health_issue`, `radarr_disk_free_bytes`, and
 `radarr_disk_total_bytes`.
@@ -70,9 +98,33 @@ filtering for `monitored && !hasFile` in Python. `/wanted/missing` answers the s
 question server-side, so this config reads only `totalRecords` with `pageSize=1`
 instead of transferring the whole library on every poll.
 
-Varken's `hash` field existed only so InfluxDB would store one row per queue item.
-Prometheus identifies a series by its labels, so the per-item metrics carry the
-identity as labels and use the download size as the value.
+### Varken's hash
+
+Varken's `hash` field existed so InfluxDB would store one row per queue item.
+[ajanis/varken](https://github.com/ajanis/varken)'s Prometheus endpoint exported it as
+`varken_radarr_hash`: one series per item, value 1, because its client coerces a
+non-numeric field to 1. This config exports the same series with a
+[constant value](../../docs/configuration.md#constant-values). For new dashboards,
+prefer `radarr_queue_item_size_bytes`, whose value is real data.
+
+| Label | Varken | Metricule | After the relabel rules |
+|---|---|---|---|
+| `name` | `Title (Year)` | `Title` | `Title (Year)` |
+| `protocol` | `USENET`, `TORRENT` | `usenet`, `torrent` | `USENET`, `TORRENT` |
+| `protocol_id` | `1` for usenet, else `0` | absent | `1` or `0` |
+| `varken_year` | absent | the year | dropped |
+| `tmdbId` | the queue item id | the queue item id | same |
+| `quality`, `titleSlug` | | same | same |
+| `server`, `type` | `1`, `Queue` | same | same |
+
+JSONPath extracts values and cannot join, case, or map them, so the rules in [Run](#run)
+finish the labels at scrape time. `tmdbId` holds the queue item id because Varken
+filled it from `queue_item.id`, and it keeps two downloads of one movie apart.
+
+Varken set an item that left the queue to 0 and kept the series. When the queue
+emptied completely it wrote only the count, so the last items stayed at 1. Metricule
+drops an item on the next collection and exports no hash series for an empty queue, so
+`count` and `sum` agree.
 
 ## Known limitations
 

@@ -209,8 +209,9 @@ keys can exhaust the budget on its first collection and fill the rest on later o
 the cache warms. A failed request is not cached, so an upstream that is down costs at
 most one request per collection.
 
-On an `http` metric, `value`, `rows`, and histogram fields must still be selectors, so
-lookup fields reach the output only through `mapping.labels`. A SQL metric can also
+On an `http` metric, `value`, `rows`, and histogram fields must still be selectors (or,
+for a gauge's `value`, a numeric constant), so lookup fields reach the output only
+through `mapping.labels`. A SQL metric can also
 use a lookup field as its value, because every SQL mapping field is a column name.
 
 ## Configuration

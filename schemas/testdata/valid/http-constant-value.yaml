@@ -1,0 +1,20 @@
+apiVersion: metricule.io/v1alpha1
+kind: Exporter
+metadata:
+  name: queue-items
+sources:
+  api:
+    type: http
+    base_url: https://app.internal:8443
+metrics:
+  - name: app_queue_item
+    help: One series per queued item
+    type: gauge
+    source: api
+    request:
+      path: /api/queue
+    mapping:
+      rows: "$.records[*]"
+      value: 1
+      labels:
+        title: "$.title"

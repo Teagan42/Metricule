@@ -46,7 +46,7 @@ func (q *querySpec) Describe() string {
 	if q.extract.rows != nil {
 		fmt.Fprintf(&b, " rows=%s", q.extract.rows)
 	}
-	fmt.Fprintf(&b, " value=%s", q.extract.value)
+	fmt.Fprintf(&b, " value=%s", q.extract.columns[0])
 	if names := q.extract.labelNames(); len(names) > 0 {
 		fmt.Fprintf(&b, " labels=[%s]", strings.Join(names, ","))
 	}

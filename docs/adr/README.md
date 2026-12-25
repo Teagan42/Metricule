@@ -22,6 +22,7 @@ new record here.
 | [0012](0012-persisted-histogram-buckets.md) | Histograms from persisted cumulative buckets | Accepted |
 | [0013](0013-multi-file-configuration.md) | Configuration split across files | Accepted |
 | [0014](0014-row-lookups.md) | Per-row lookups enrich results from an http source | Accepted |
+| [0015](0015-constant-http-values.md) | An http gauge may take a constant value | Accepted |
 
 ## Format
 

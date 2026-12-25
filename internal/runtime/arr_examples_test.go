@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,28 +29,30 @@ var sonarrFixtures = map[string]string{
 		"records": [
 			{
 				"id": 1, "title": "Severance.S04E07.1080p.HDTV", "size": 2147483648, "sizeleft": 1073741824,
-				"seasonNumber": 4, "protocol": "torrent", "status": "downloading",
+				"seriesId": 11, "seasonNumber": 4, "protocol": "torrent", "status": "downloading",
 				"trackedDownloadStatus": "ok", "trackedDownloadState": "downloading",
 				"quality": {"quality": {"id": 9, "name": "HDTV-1080p"}},
-				"series": {"id": 11, "title": "Severance"}
+				"series": {"id": 11, "title": "Severance"},
+				"episode": {"id": 47, "title": "Chikhai Bardo", "seasonNumber": 4, "episodeNumber": 7}
 			},
 			{
 				"id": 2, "title": "The.Expanse.S02.COMPLETE.720p.WEBDL", "size": 5368709120, "sizeleft": 0,
-				"seasonNumber": 2, "protocol": "usenet", "status": "completed",
+				"seriesId": 13, "seasonNumber": 2, "protocol": "usenet", "status": "completed",
 				"trackedDownloadStatus": "warning", "trackedDownloadState": "importPending",
 				"quality": {"quality": {"id": 3, "name": "WEBDL-720p"}},
-				"series": {"id": 13, "title": "The Expanse"}
+				"series": {"id": 13, "title": "The Expanse"},
+				"episode": {"id": 21, "title": "Doors & Corners", "seasonNumber": 2, "episodeNumber": 1}
 			}
 		]
 	}`,
 	"/api/v3/calendar": `[
 		{
-			"id": 31, "title": "Pilot", "seasonNumber": 1, "episodeNumber": 1,
+			"id": 31, "seriesId": 12, "title": "Pilot", "seasonNumber": 1, "episodeNumber": 1,
 			"hasFile": true, "monitored": true, "airDateUtc": "2026-11-06T01:00:00Z",
 			"series": {"id": 12, "title": "Andor"}
 		},
 		{
-			"id": 32, "title": "Finale", "seasonNumber": 2, "episodeNumber": 12,
+			"id": 32, "seriesId": 13, "title": "Finale", "seasonNumber": 2, "episodeNumber": 12,
 			"hasFile": false, "monitored": true, "airDateUtc": "2026-11-06T02:00:00Z",
 			"series": {"id": 13, "title": "The Expanse"}
 		}
@@ -80,14 +83,14 @@ var radarrFixtures = map[string]string{
 				"protocol": "torrent", "status": "downloading",
 				"trackedDownloadStatus": "ok", "trackedDownloadState": "downloading",
 				"quality": {"quality": {"id": 7, "name": "Bluray-1080p"}},
-				"movie": {"id": 41, "title": "Dune: Part Two", "titleSlug": "dune-part-two-693134", "tmdbId": 693134}
+				"movie": {"id": 41, "title": "Dune: Part Two", "year": 2024, "titleSlug": "dune-part-two-693134", "tmdbId": 693134}
 			},
 			{
 				"id": 2, "title": "Sinners.2025.720p.WEBDL", "size": 1073741824, "sizeleft": 0,
 				"protocol": "usenet", "status": "completed",
 				"trackedDownloadStatus": "ok", "trackedDownloadState": "importPending",
 				"quality": {"quality": {"id": 3, "name": "WEBDL-720p"}},
-				"movie": {"id": 42, "title": "Sinners", "titleSlug": "sinners-123456", "tmdbId": 123456}
+				"movie": {"id": 42, "title": "Sinners", "year": 2025, "titleSlug": "sinners-123456", "tmdbId": 123456}
 			}
 		]
 	}`,
@@ -169,6 +172,14 @@ func TestArrExamplesCollect(t *testing.T) {
 					`check="IndexerStatusCheck",state="warning"} 1`,
 					`check="DownloadClientCheck",state="error"} 1`,
 				},
+				"varken_sonarr_hash_queue": {
+					`varken_sonarr_hash_queue{epname="Chikhai Bardo",name="Severance",protocol="torrent",quality="HDTV-1080p",server="1",sonarrId="11",type="Queue",varken_episode="7",varken_season="4"} 1`,
+					`epname="Doors & Corners",name="The Expanse",protocol="usenet"`,
+				},
+				"varken_sonarr_hash_future": {
+					`varken_sonarr_hash_future{airsUTC="2026-11-06T01:00:00Z",downloaded="true",epname="Pilot",name="Andor",server="1",sonarrId="12",type="Future",varken_episode="1",varken_season="1"} 1`,
+					`downloaded="false",epname="Finale"`,
+				},
 				"sonarr_disk_free_bytes":  {`path="/tv"`, `1.099511627776e+12`},
 				"sonarr_disk_total_bytes": {`path="/tv"`, `4.398046511104e+12`},
 			},
@@ -196,7 +207,11 @@ func TestArrExamplesCollect(t *testing.T) {
 				"radarr_calendar_movie_has_file": {
 					`movie="Mickey 17",year="2025"`, `movie="Sinners",year="2025"`,
 				},
-				"radarr_health_issue":     {`check="RootFolderCheck",state="error"} 1`},
+				"radarr_health_issue": {`check="RootFolderCheck",state="error"} 1`},
+				"varken_radarr_hash": {
+					`varken_radarr_hash{name="Dune: Part Two",protocol="torrent",quality="Bluray-1080p",server="1",titleSlug="dune-part-two-693134",tmdbId="1",type="Queue",varken_year="2024"} 1`,
+					`name="Sinners",protocol="usenet"`,
+				},
 				"radarr_disk_free_bytes":  {`path="/movies"`, `5.49755813888e+11`},
 				"radarr_disk_total_bytes": {`path="/movies"`, `2.199023255552e+12`},
 			},
@@ -232,6 +247,92 @@ func TestArrExamplesCollect(t *testing.T) {
 					if !strings.Contains(report.Exposition, w) {
 						t.Errorf("%s exposition missing %q, got:\n%s", name, w, report.Exposition)
 					}
+				}
+			}
+		})
+	}
+}
+
+// Proves the PostgreSQL examples' API metrics are the API examples' definitions:
+// every API example metric is present unless the database answers it, and each
+// one exports the same samples from the same payload.
+func TestArrPostgresExamplesMatchAPIMetrics(t *testing.T) {
+	cases := []struct {
+		name, path, apiPath, source, envVar string
+		fixtures                            map[string]string
+		// fromDatabase are API example metrics the PostgreSQL example reads from SQL.
+		fromDatabase []string
+	}{
+		{
+			name:         "sonarr",
+			path:         "../../examples/sonarr-postgres/metricule.yaml",
+			apiPath:      "../../examples/sonarr/metricule.yaml",
+			source:       "sonarr_api",
+			envVar:       "SONARR_API_KEY",
+			fixtures:     sonarrFixtures,
+			fromDatabase: []string{"sonarr_wanted_missing_episodes", "varken_sonarr_hash_future"},
+		},
+		{
+			name:         "radarr",
+			path:         "../../examples/radarr-postgres/metricule.yaml",
+			apiPath:      "../../examples/radarr/metricule.yaml",
+			source:       "radarr_api",
+			envVar:       "RADARR_API_KEY",
+			fixtures:     radarrFixtures,
+			fromDatabase: []string{"radarr_wanted_missing_movies"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(tc.envVar, "k")
+			srv := arrServer(t, tc.fixtures, "k")
+
+			cfg, _, err := config.Load(tc.path)
+			if err != nil {
+				t.Fatalf("load %s: %v", tc.path, err)
+			}
+			apiCfg, _, err := config.Load(tc.apiPath)
+			if err != nil {
+				t.Fatalf("load %s: %v", tc.apiPath, err)
+			}
+			cfg.Sources[tc.source].HTTP.BaseURL = srv.URL
+			for name := range apiCfg.Sources {
+				apiCfg.Sources[name].HTTP.BaseURL = srv.URL
+			}
+
+			var got, want []string
+			for _, m := range cfg.Metrics {
+				if m.Source == tc.source {
+					got = append(got, m.Name)
+				}
+			}
+			for _, m := range apiCfg.Metrics {
+				if !slices.Contains(tc.fromDatabase, m.Name) {
+					want = append(want, m.Name)
+				}
+			}
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Fatalf("%s API metrics = %v, want %v", tc.source, got, want)
+			}
+
+			for _, name := range got {
+				report, err := runtime.CollectOnce(context.Background(), cfg, name, nil)
+				if err != nil {
+					t.Errorf("collect %s: %v", name, err)
+					continue
+				}
+				apiReport, err := runtime.CollectOnce(context.Background(), apiCfg, name, nil)
+				if err != nil {
+					t.Fatalf("collect %s from the API example: %v", name, err)
+				}
+				if report.Samples == 0 {
+					t.Errorf("%s produced no samples", name)
+				}
+				if report.Exposition != apiReport.Exposition {
+					t.Errorf("%s differs from the API example:\n%s\nwant:\n%s", name, report.Exposition, apiReport.Exposition)
 				}
 			}
 		})

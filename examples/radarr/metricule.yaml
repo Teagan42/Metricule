@@ -192,6 +192,46 @@ metrics:
     limits:
       max_series_per_metric: 200
 
+  # --- Varken's per-item hash -----------------------------------------------
+  #
+  # varken_radarr_hash keeps the name and labels ajanis/varken exported, so its
+  # dashboards keep working: one series per queue item, value 1. Varken's value
+  # was its non-numeric hash field, which its Prometheus client coerced to 1.
+  #
+  # JSONPath cannot build "Title (Year)", uppercase the protocol, or derive
+  # protocol_id. varken_year carries the year, and the Prometheus relabel rules
+  # in the README finish the labels. Varken's tmdbId label held the queue item
+  # id, not the TMDB id; it is kept that way because it makes each item unique.
+
+  - name: varken_radarr_hash
+    help: One series per Radarr queue item, labelled as Varken labelled it
+    type: gauge
+    source: radarr
+    request:
+      path: /api/v3/queue
+      params:
+        pageSize: "200"
+        includeMovie: "true"
+        includeUnknownMovieItems: "false"
+    mapping:
+      rows: "$.records[*]"
+      value: 1
+      labels:
+        tmdbId: "$.id"
+        name: "$.movie.title"
+        varken_year: "$.movie.year"
+        titleSlug: "$.movie.titleSlug"
+        quality: "$.quality.quality.name"
+        protocol: "$.protocol"
+      static_labels:
+        server: "1"
+        type: Queue
+    collect:
+      mode: poll
+      interval: 60s
+    limits:
+      max_series_per_metric: 200
+
   # --- Calendar -------------------------------------------------------------
   #
   # Radarr defaults the window to today when start and end are omitted, which

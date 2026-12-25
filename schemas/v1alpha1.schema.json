@@ -387,9 +387,9 @@
           "description": "RFC 9535 JSONPath selecting repeating elements. HTTP sources only."
         },
         "value": {
-          "type": "string",
+          "type": ["string", "number"],
           "minLength": 1,
-          "description": "Column name for SQL sources, RFC 9535 JSONPath for HTTP sources. For a histogram, the cumulative bucket count."
+          "description": "Column name for SQL sources, RFC 9535 JSONPath for HTTP sources. For a histogram, the cumulative bucket count. An HTTP gauge may instead give a non-zero numeric constant that every row takes as its value."
         },
         "buckets": {
           "type": "string",

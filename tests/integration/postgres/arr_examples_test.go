@@ -26,7 +26,7 @@ CREATE TABLE "QualityDefinitions" ("Id" serial PRIMARY KEY, "Quality" integer NO
 CREATE TABLE "Series" ("Id" serial PRIMARY KEY, "Title" text NOT NULL, "Status" integer NOT NULL, "Monitored" boolean NOT NULL);
 CREATE TABLE "Episodes" (
 	"Id" serial PRIMARY KEY, "SeriesId" integer NOT NULL, "SeasonNumber" integer NOT NULL,
-	"EpisodeNumber" integer NOT NULL, "AirDateUtc" timestamptz, "Monitored" boolean NOT NULL,
+	"EpisodeNumber" integer NOT NULL, "Title" text, "AirDateUtc" timestamptz, "Monitored" boolean NOT NULL,
 	"EpisodeFileId" integer NOT NULL DEFAULT 0
 );
 CREATE TABLE "EpisodeFiles" ("Id" serial PRIMARY KEY, "SeriesId" integer NOT NULL, "Size" bigint NOT NULL, "Quality" text NOT NULL);
@@ -45,6 +45,10 @@ INSERT INTO "Episodes" ("SeriesId", "SeasonNumber", "EpisodeNumber", "AirDateUtc
 	(2, 2, 1, now() - interval '400 days', true, 0),
 	(2, 2, 2, now() - interval '400 days', false, 0),
 	(3, 1, 1, now() - interval '9000 days', true, 0);
+-- Airing today, for the Future hash. Firefly's series is unmonitored, so it is excluded.
+INSERT INTO "Episodes" ("SeriesId", "SeasonNumber", "EpisodeNumber", "Title", "AirDateUtc", "Monitored", "EpisodeFileId") VALUES
+	(1, 1, 4, 'Today Downloaded', CURRENT_DATE + interval '1 hour', true, 2),
+	(3, 1, 2, 'Unmonitored Series', CURRENT_DATE + interval '2 hours', true, 0);
 INSERT INTO "EpisodeFiles" ("SeriesId", "Size", "Quality") VALUES
 	(1, 1073741824, '{"quality": 9, "revision": {"version": 1, "real": 0, "isRepack": false}}'),
 	(2, 2147483648, '{"quality": 9, "revision": {"version": 2, "real": 0, "isRepack": true}}'),
@@ -147,11 +151,13 @@ func TestArrPostgresExamples(t *testing.T) {
 		schema   string
 		readEnv  string
 		adminEnv string
+		apiEnv   string
 		channel  string
 		tables   []string
 		touch    string
 		payload  string
 		want     map[string][]string
+		absent   map[string][]string
 	}{
 		{
 			name:     "sonarr",
@@ -160,6 +166,7 @@ func TestArrPostgresExamples(t *testing.T) {
 			schema:   sonarrSchema,
 			readEnv:  "SONARR_DATABASE_URL",
 			adminEnv: "SONARR_ADMIN_DATABASE_URL",
+			apiEnv:   "SONARR_API_KEY",
 			channel:  "metricule_sonarr_changed",
 			tables:   []string{"Series", "Episodes", "EpisodeFiles", "History", "Blocklist", "PendingReleases"},
 			touch:    `INSERT INTO "Blocklist" ("SeriesId", "SourceTitle") VALUES (3, 'Firefly.S01E01.CAM')`,
@@ -186,6 +193,13 @@ func TestArrPostgresExamples(t *testing.T) {
 				},
 				"sonarr_blocklist_items":  {"sonarr_blocklist_items 2"},
 				"sonarr_pending_releases": {"sonarr_pending_releases 1"},
+				"varken_sonarr_hash_future": {
+					`varken_sonarr_hash_future{airsUTC="`,
+					`T01:00:00Z",downloaded="1",epname="Today Downloaded",name="Andor",server="1",sonarrId="1",sxe="S01E04",type="Future"} 1`,
+				},
+			},
+			absent: map[string][]string{
+				"varken_sonarr_hash_future": {`name="Firefly"`, `epname="Unmonitored Series"`},
 			},
 		},
 		{
@@ -195,6 +209,7 @@ func TestArrPostgresExamples(t *testing.T) {
 			schema:   radarrSchema,
 			readEnv:  "RADARR_DATABASE_URL",
 			adminEnv: "RADARR_ADMIN_DATABASE_URL",
+			apiEnv:   "RADARR_API_KEY",
 			channel:  "metricule_radarr_changed",
 			tables:   []string{"Movies", "MovieMetadata", "MovieFiles", "History", "Blocklist", "PendingReleases"},
 			touch:    `UPDATE "Movies" SET "MovieFileId" = 2 WHERE "MovieMetadataId" = 3`,
@@ -229,13 +244,21 @@ func TestArrPostgresExamples(t *testing.T) {
 			dsn := createDatabase(t, tc.name+"_main", tc.schema)
 			t.Setenv(tc.readEnv, dsn)
 			t.Setenv(tc.adminEnv, dsn)
+			// The API source must build; its metrics are covered by the unit tests.
+			t.Setenv(tc.apiEnv, "k")
 
 			cfg, diags, err := config.Load(tc.path)
 			if err != nil {
 				t.Fatalf("load %s: %v; diagnostics: %v", tc.path, err, diags)
 			}
-			if len(cfg.Metrics) != len(tc.want) {
-				t.Errorf("example defines %d metrics but the test asserts %d", len(cfg.Metrics), len(tc.want))
+			var sqlMetrics int
+			for _, m := range cfg.Metrics {
+				if m.Source == tc.source {
+					sqlMetrics++
+				}
+			}
+			if sqlMetrics != len(tc.want) {
+				t.Errorf("example defines %d database metrics but the test asserts %d", sqlMetrics, len(tc.want))
 			}
 
 			for name, wants := range tc.want {
@@ -247,6 +270,11 @@ func TestArrPostgresExamples(t *testing.T) {
 				for _, w := range wants {
 					if !strings.Contains(report.Exposition, w) {
 						t.Errorf("%s exposition missing %q, got:\n%s", name, w, report.Exposition)
+					}
+				}
+				for _, a := range tc.absent[name] {
+					if strings.Contains(report.Exposition, a) {
+						t.Errorf("%s exposition must not contain %q, got:\n%s", name, a, report.Exposition)
 					}
 				}
 			}

@@ -20,7 +20,54 @@ scrape_configs:
   - job_name: sonarr
     static_configs:
       - targets: ["metricule-sonarr:9709"]
+    # Rebuilds varken_sonarr_hash; see "Varken's hash" below.
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'varken_sonarr_hash_(queue|future)'
+        target_label: __name__
+        replacement: varken_sonarr_hash
+      - source_labels: [__name__, varken_season, varken_episode]
+        regex: 'varken_sonarr_hash;(\d+);(\d+)'
+        target_label: sxe
+        replacement: 'S${1}E${2}'
+      - source_labels: [sxe]
+        regex: 'S(\d)E(\d+)'
+        target_label: sxe
+        replacement: 'S0${1}E${2}'
+      - source_labels: [sxe]
+        regex: 'S(\d+)E(\d)'
+        target_label: sxe
+        replacement: 'S${1}E0${2}'
+      - source_labels: [__name__, downloaded]
+        regex: 'varken_sonarr_hash;true'
+        target_label: downloaded
+        replacement: '1'
+      - source_labels: [__name__, downloaded]
+        regex: 'varken_sonarr_hash;false'
+        target_label: downloaded
+        replacement: '0'
+      - source_labels: [__name__, type]
+        regex: 'varken_sonarr_hash;Queue'
+        target_label: protocol_id
+        replacement: '0'
+      - source_labels: [__name__, protocol]
+        regex: 'varken_sonarr_hash;usenet'
+        target_label: protocol_id
+        replacement: '1'
+      - source_labels: [__name__, protocol]
+        regex: 'varken_sonarr_hash;usenet'
+        target_label: protocol
+        replacement: USENET
+      - source_labels: [__name__, protocol]
+        regex: 'varken_sonarr_hash;torrent'
+        target_label: protocol
+        replacement: TORRENT
+      - regex: 'varken_(season|episode)'
+        action: labeldrop
 ```
+
+Without the rules, the two `varken_sonarr_hash_*` metrics still work under their own
+names, with the raw labels listed below.
 
 Check one metric without starting the server:
 
@@ -57,18 +104,56 @@ recorded is covered:
 | Varken field | Metricule metric | Notes |
 |---|---|---|
 | `type=Queue` `count` | `sonarr_queue_items` | From `/queue/status`, so no pagination |
-| per-item `hash` + `sonarrId`/`name`/`epname`/`sxe`/`protocol`/`quality` tags | `sonarr_queue_item_size_bytes`, `sonarr_queue_item_remaining_bytes` | Labels carry the identity; the value is real bytes instead of a hash |
+| per-item `hash` + `sonarrId`/`name`/`epname`/`sxe`/`protocol`/`quality` tags | `varken_sonarr_hash_queue` | Exported as `varken_sonarr_hash{type="Queue"}`; see below |
 | `type=Missing` `count`, `episode_count` | `sonarr_wanted_missing_episodes` | Server-side total, not a date window — see below |
 | `type=Missing` `show_count`, `season_count` | not replicated | See below |
-| per-episode calendar `hash` + `downloaded` tag | `sonarr_calendar_episode_has_file` | `downloaded` becomes the 0/1 value |
+| per-episode calendar `hash` + `downloaded` tag | `varken_sonarr_hash_future` | Exported as `varken_sonarr_hash{type="Future"}`; see below |
 
-Beyond Varken, this config also exposes `sonarr_queue_items_unknown`,
+Beyond Varken, this config also exposes `sonarr_queue_item_size_bytes`,
+`sonarr_queue_item_remaining_bytes`, `sonarr_calendar_episode_has_file`,
+`sonarr_queue_items_unknown`,
 `sonarr_queue_errored`, `sonarr_queue_warned`, `sonarr_wanted_cutoff_unmet_episodes`,
 `sonarr_health_issue`, `sonarr_disk_free_bytes`, and `sonarr_disk_total_bytes`.
 
-Varken's `hash` field existed only so InfluxDB would store one row per queue item.
-Prometheus identifies a series by its labels, so the per-item metrics carry the
-identity as labels and use the download size as the value.
+### Varken's hash
+
+Varken's `hash` field existed so InfluxDB would store one row per item.
+[ajanis/varken](https://github.com/ajanis/varken)'s Prometheus endpoint exported it as
+`varken_sonarr_hash`: one series per queued episode (`type="Queue"`) and per calendar
+episode (`type="Future"`), value 1, because its client coerces a non-numeric field to
+1. This config exports the same series with a
+[constant value](../../docs/configuration.md#constant-values). For new dashboards,
+prefer `sonarr_queue_item_size_bytes` and `sonarr_calendar_episode_has_file`, whose
+values are real data.
+
+The two types come from different endpoints, and a Metricule metric makes one request,
+so they are `varken_sonarr_hash_queue` and `varken_sonarr_hash_future`. The first rule
+in [Run](#run) renames both to `varken_sonarr_hash`. The `type` label keeps them apart,
+as it did in Varken.
+
+| Label | Varken | Metricule | After the relabel rules |
+|---|---|---|---|
+| `sxe` | `S01E02` | absent | `S01E02` |
+| `varken_season`, `varken_episode` | absent | season and episode numbers | dropped |
+| `downloaded` (Future) | `1`, `0` | `true`, `false` | `1`, `0` |
+| `protocol` (Queue) | `USENET`, `TORRENT` | `usenet`, `torrent` | `USENET`, `TORRENT` |
+| `protocol_id` (Queue) | `1` for usenet, else `0` | absent | `1` or `0` |
+| `sonarrId`, `name`, `epname` | | same | same |
+| `quality` (Queue), `airsUTC` (Future) | | same | same |
+| `server`, `type` | `1`, `Queue` or `Future` | same | same |
+
+JSONPath extracts values and cannot join, pad, case, or map them, so the rules finish
+the labels at scrape time.
+
+Three behaviours differ:
+
+- Varken fixed one label set for the metric from whichever type it wrote first, so the
+  other type's own labels were empty. Here each type carries all of its labels.
+- Varken set an item that left the queue or calendar to 0 and kept the series, and each
+  type's write zeroed the other type's series. Metricule drops an item on the next
+  collection, so `count` and `sum` agree.
+- Varken's calendar covered `future_days` from today. This one covers today only; see
+  below.
 
 ## Known limitations
 
@@ -79,8 +164,8 @@ with no templating, so that window is not expressible. Two consequences:
 - `sonarr_wanted_missing_episodes` counts *all* monitored missing episodes from
   `/wanted/missing`, not those that aired in the last N days. For alerting this is
   usually the better signal, but it is not the same number Varken reported.
-- `sonarr_calendar_episode_has_file` uses Sonarr's default calendar window, which is
-  today only.
+- `sonarr_calendar_episode_has_file` and `varken_sonarr_hash_future` use Sonarr's
+  default calendar window, which is today only.
 
 **No `show_count` or `season_count`.** Varken derived these by grouping missing
 episodes client-side. Metricule maps rows to series and does not aggregate, and

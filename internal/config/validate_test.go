@@ -1480,6 +1480,60 @@ metrics:
 			path: "metrics[0].mapping.labels.worker",
 			want: `invalid JSONPath selector "$.["`,
 		},
+		{
+			name: "constant_value_on_counter",
+			rule: "invalid selectors",
+			doc: httpDoc("", `  - name: app_things_total
+    help: Things
+    type: counter
+    source: api
+    request:
+      path: /status
+    mapping:
+      value: "1"
+    collect:
+      mode: poll
+      interval: 30s
+`),
+			path: "metrics[0].mapping.value",
+			want: "a constant value applies only to gauge metrics",
+		},
+		{
+			name: "constant_value_zero",
+			rule: "invalid selectors",
+			doc: httpDoc("", `  - name: app_thing
+    help: A thing
+    type: gauge
+    source: api
+    request:
+      path: /status
+    mapping:
+      value: "0"
+    collect:
+      mode: poll
+      interval: 30s
+`),
+			path: "metrics[0].mapping.value",
+			want: "must not be zero",
+		},
+		{
+			name: "non_finite_value_is_a_selector",
+			rule: "invalid selectors",
+			doc: httpDoc("", `  - name: app_thing
+    help: A thing
+    type: gauge
+    source: api
+    request:
+      path: /status
+    mapping:
+      value: "Inf"
+    collect:
+      mode: poll
+      interval: 30s
+`),
+			path: "metrics[0].mapping.value",
+			want: `invalid JSONPath selector "Inf"`,
+		},
 
 		// --- invalid cardinality limits ---
 		{

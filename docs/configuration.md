@@ -501,7 +501,7 @@ in logs, because a key is row data.
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `value` | string | yes | — | Column name for SQL sources; RFC 9535 JSONPath for HTTP sources. For a histogram, the cumulative bucket count. |
+| `value` | string | yes | — | Column name for SQL sources; RFC 9535 JSONPath for HTTP sources. For a histogram, the cumulative bucket count. An HTTP gauge may instead give a numeric constant; see [Constant values](#constant-values). |
 | `buckets` | string | for `histogram` | — | Column or selector for the cumulative bucket bound (`le`). Rejected for other types. |
 | `count` | string | for `histogram` | — | Column or selector for the total observation count. Rejected for other types. |
 | `sum` | string | for `histogram` | — | Column or selector for the total observation sum. Rejected for other types. |
@@ -531,6 +531,27 @@ A selector used for a scalar must match exactly one value. Matching several is a
 rather than a silent "first match", because that would make sample values depend on JSON
 ordering. Matching nothing is distinct from matching a present `null`: the null policy
 applies only to the latter.
+
+#### Constant values
+
+On an `http` gauge, `value` may be a numeric literal instead of a selector. Every row
+takes it as its sample, so the series set says which rows exist and the labels say what
+they are:
+
+```yaml
+mapping:
+  rows: "$.records[*]"
+  value: 1
+  labels:
+    title: "$.title"
+```
+
+Selectors begin with `$`, so a literal is never mistaken for one. The constant must be
+finite and non-zero: a zero would make every sample a fabricated zero (AD-010).
+Counters, state sets, and histograms reject it, because their values must come from
+the source. A row that leaves the response leaves the next snapshot. On a SQL source,
+write `SELECT 1 AS value` instead. See
+[ADR 0015](adr/0015-constant-http-values.md).
 
 #### The `null:` key
 
@@ -670,8 +691,8 @@ Validated in CI by `make validate-examples`, which runs `metricule validate` ove
 | [`examples/radarr/metricule.yaml`](../examples/radarr/metricule.yaml) | `api_key` authentication, nested selectors, a Varken replacement ([notes](../examples/radarr/README.md)) |
 | [`examples/tautulli/metricule.yaml`](../examples/tautulli/metricule.yaml) | Another application's SQLite database read from inside its own image, `auto` change detection, a Varken replacement ([notes](../examples/tautulli/README.md)) |
 | [`examples/seerr/metricule.yaml`](../examples/seerr/metricule.yaml) | An API's server-side counts reproduced in SQL, read from inside the application's image, a Varken replacement ([notes](../examples/seerr/README.md)) |
-| [`examples/sonarr-postgres/metricule.yaml`](../examples/sonarr-postgres/metricule.yaml) | Sonarr's PostgreSQL database, quoted identifiers, managed triggers on another application's tables, one shared channel ([notes](../examples/sonarr-postgres/README.md)) |
-| [`examples/radarr-postgres/metricule.yaml`](../examples/radarr-postgres/metricule.yaml) | Radarr's PostgreSQL database, quoted identifiers, managed triggers on another application's tables, one shared channel ([notes](../examples/radarr-postgres/README.md)) |
+| [`examples/sonarr-postgres/metricule.yaml`](../examples/sonarr-postgres/metricule.yaml) | Sonarr's PostgreSQL database, quoted identifiers, managed triggers on another application's tables, one shared channel, an API source beside the database ([notes](../examples/sonarr-postgres/README.md)) |
+| [`examples/radarr-postgres/metricule.yaml`](../examples/radarr-postgres/metricule.yaml) | Radarr's PostgreSQL database, quoted identifiers, managed triggers on another application's tables, one shared channel, an API source beside the database ([notes](../examples/radarr-postgres/README.md)) |
 
 `schemas/testdata/` holds the fixtures behind the schema parity tests, split into
 `valid`, `invalid-structural`, and `invalid-semantic`.
