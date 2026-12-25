@@ -691,8 +691,8 @@ Validated in CI by `make validate-examples`, which runs `metricule validate` ove
 | [`examples/radarr/metricule.yaml`](../examples/radarr/metricule.yaml) | `api_key` authentication, nested selectors, a Varken replacement ([notes](../examples/radarr/README.md)) |
 | [`examples/tautulli/metricule.yaml`](../examples/tautulli/metricule.yaml) | Another application's SQLite database read from inside its own image, `auto` change detection, a Varken replacement ([notes](../examples/tautulli/README.md)) |
 | [`examples/seerr/metricule.yaml`](../examples/seerr/metricule.yaml) | An API's server-side counts reproduced in SQL, read from inside the application's image, a Varken replacement ([notes](../examples/seerr/README.md)) |
-| [`examples/sonarr-postgres/metricule.yaml`](../examples/sonarr-postgres/metricule.yaml) | Sonarr's PostgreSQL database, quoted identifiers, managed triggers on another application's tables, one shared channel ([notes](../examples/sonarr-postgres/README.md)) |
-| [`examples/radarr-postgres/metricule.yaml`](../examples/radarr-postgres/metricule.yaml) | Radarr's PostgreSQL database, quoted identifiers, managed triggers on another application's tables, one shared channel ([notes](../examples/radarr-postgres/README.md)) |
+| [`examples/sonarr-postgres/metricule.yaml`](../examples/sonarr-postgres/metricule.yaml) | Sonarr's PostgreSQL database, quoted identifiers, managed triggers on another application's tables, one shared channel, an API source beside the database ([notes](../examples/sonarr-postgres/README.md)) |
+| [`examples/radarr-postgres/metricule.yaml`](../examples/radarr-postgres/metricule.yaml) | Radarr's PostgreSQL database, quoted identifiers, managed triggers on another application's tables, one shared channel, an API source beside the database ([notes](../examples/radarr-postgres/README.md)) |
 
 `schemas/testdata/` holds the fixtures behind the schema parity tests, split into
 `valid`, `invalid-structural`, and `invalid-semantic`.
