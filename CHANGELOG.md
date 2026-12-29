@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/Teagan42/Metricule/compare/v0.11.0...v0.12.0) (2026-12-25)
+
+
+### Features
+
+* **source:** accept constant http values to reproduce varken arr hashes ([#56](https://github.com/Teagan42/Metricule/issues/56)) ([735cdee](https://github.com/Teagan42/Metricule/commit/735cdee652cf4ec04ecf674364c93f09c90bdae8))
+
 ## [0.11.0](https://github.com/Teagan42/Metricule/compare/v0.10.1...v0.11.0) (2026-12-22)
 
 
